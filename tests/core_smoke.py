@@ -3,6 +3,7 @@
 import asyncio
 import gc
 import json
+import logging
 import secrets
 import shutil
 import sys
@@ -40,6 +41,19 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from webrtc_models import RTCIceCandidateInit
+
+
+class Requests(logging.Handler):
+    """Collect what Home Assistant asks the author of this integration to change."""
+
+    def __init__(self):
+        super().__init__()
+        self.found = []
+
+    def emit(self, record):
+        message = record.getMessage()
+        if "author of the 'dashboard_share' custom integration" in message:
+            self.found.append(message)
 
 
 def collect(hass, event_type):
@@ -530,6 +544,8 @@ async def check_statistics(hass, call):
 
 async def run(folder):
     print("Home Assistant", __version__, flush=True)
+    requests = Requests()
+    logging.getLogger().addHandler(requests)
     hass = HomeAssistant(folder)
     loader.async_setup(hass)
     hass.config.skip_pip = True
@@ -711,6 +727,7 @@ async def run(folder):
             ) as response:
                 assert response.status == 503, response.status
         print("Setup, Lovelace read/write, reload and removal passed.")
+        assert not requests.found, requests.found
     finally:
         await hass.async_stop()
 

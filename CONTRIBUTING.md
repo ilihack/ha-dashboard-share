@@ -47,6 +47,9 @@ python3.14 -m venv .venv
 .venv/bin/python -m pip install -r requirements-test.txt -r requirements-checks.txt
 .venv/bin/python -m unittest discover -s tests -v
 BROWSER_CHANNEL=chrome .venv/bin/python tests/browser.py
+.venv/bin/playwright install firefox webkit
+BROWSER=firefox .venv/bin/python tests/browser.py
+BROWSER=webkit .venv/bin/python tests/browser.py
 .venv/bin/ruff check custom_components tests
 .venv/bin/ruff format --check custom_components tests
 .venv/bin/ruff check --select S custom_components

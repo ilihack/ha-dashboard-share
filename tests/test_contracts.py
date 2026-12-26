@@ -100,10 +100,11 @@ class LanguageTests(unittest.TestCase):
     def test_minimum_core_in_matrix(self):
         root = ROOT.parents[1]
         hacs = json.loads((root / "hacs.json").read_text(encoding="utf-8"))
-        self.assertIn(
-            '"' + hacs["homeassistant"] + '"',
-            (root / ".github/workflows/test.yml").read_text(encoding="utf-8"),
-        )
+        tests = (root / ".github/workflows/test.yml").read_text(encoding="utf-8")
+        minimum = '["' + hacs["homeassistant"] + '", "'
+        # Core and its frontend are both tested from this version on.
+        self.assertEqual(tests.count("core: ["), 2)
+        self.assertEqual(tests.count("core: " + minimum), 2)
 
 
 class JsonContracts(unittest.TestCase):

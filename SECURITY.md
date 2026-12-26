@@ -18,7 +18,7 @@ Abmelden, Sperren und das Ende der Zugriffszeit schließen die Live-Ansicht in H
 
 ### Automatische Prüfungen
 
-- [Kompatibilität](.github/workflows/test.yml) läuft bei Push, Pull Request und montags um 04:23 UTC. Sie umfasst Hassfest, die Mindestversion aus `hacs.json`, das aktuelle stabile Core-Image, die Berechtigungen, Übersetzungen, Chrome sowie die statischen Python-Prüfungen mit Ruff und Bandit.
+- [Kompatibilität](.github/workflows/test.yml) läuft bei Push, Pull Request und montags um 04:23 UTC. Sie umfasst Hassfest, die Berechtigungen, Übersetzungen sowie die statischen Python-Prüfungen mit Ruff und Bandit. Home Assistant und seine Oberfläche werden in der Mindestversion aus `hacs.json` und in der aktuellen stabilen Version geprüft, die Oberfläche in Chrome, Firefox und WebKit, der Browser-Engine von Safari. Dazu kommen die Beta und der Entwicklungsstand von Home Assistant. Schlägt nur einer davon fehl, meldet das der wöchentliche Lauf.
 - [Bekannte Schwachstellen](.github/workflows/security.yml) läuft bei Push, Pull Request und täglich um 03:41 UTC. Der erste Job prüft die installierte Python-Testumgebung einschließlich indirekter Abhängigkeiten. Der zweite gleicht Core, Frontend und ausgewählte Pakete aus dem offiziellen Stable-Image mit den PyPI-Meldungen ab. Beide Workflows können zusätzlich manuell gestartet werden.
 - Die Versionsliste kommt aus dem Testcontainer. Sie beschreibt keine individuelle HA-Installation. Die Prüfung deckt weder das gesamte Betriebssystem noch alle gebündelten JavaScript-Pakete oder installierten Custom Cards ab. Dependabot erfasst den GitHub-Abhängigkeitsgraphen des Repos.
 
@@ -43,7 +43,7 @@ Signing out, disabling the account and the end of the access window close the li
 
 ### Automated checks
 
-- [Compatibility](.github/workflows/test.yml) runs on pushes, pull requests and Mondays at 04:23 UTC. It checks Hassfest, the minimum version from `hacs.json`, the current stable Core image, permissions, translations, Chrome and static Python checks with Ruff and Bandit.
+- [Compatibility](.github/workflows/test.yml) runs on pushes, pull requests and Mondays at 04:23 UTC. It covers Hassfest, permissions, translations and static Python checks with Ruff and Bandit. Home Assistant and its frontend are tested in the minimum version from `hacs.json` and in the current stable version, the frontend in Chrome, Firefox and WebKit, the browser engine of Safari. The beta and the development version of Home Assistant are tested as well. If only one of these fails, the weekly run reports it.
 - [Known vulnerabilities](.github/workflows/security.yml) runs on pushes, pull requests and daily at 03:41 UTC. The first job audits the installed Python test environment, including indirect dependencies. The second compares Core, the frontend and selected packages from the official stable image with PyPI advisories. Both workflows can also be started manually.
 - The package list comes from the test container. It does not describe any individual HA installation. The checks do not cover the entire operating system, all bundled JavaScript packages or installed custom cards. Dependabot monitors GitHub's repository dependency graph.
 

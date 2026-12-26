@@ -49,19 +49,58 @@ jobs:
           done
       - name: Permissions, localization and API
         run: .venv/bin/python -m unittest discover -s tests -v
-      - name: Lovelace in Chrome
+
+  lovelace:
+    name: Lovelace of ${{ matrix.core }} in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        # The master branch of Core holds the latest release.
+        core: ["2026.5.0", "master"]
+        browser: [chromium, firefox, webkit]
+    env:
+      BROWSER: ${{ matrix.browser }}
+      BROWSER_CHANNEL: chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+      - name: Install the frontend of this release
         env:
-          BROWSER_CHANNEL: chrome
+          CORE: ${{ matrix.core }}
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-test.txt
+          manifest="$CORE/homeassistant/components/frontend/manifest.json"
+          curl -fsS "https://raw.githubusercontent.com/home-assistant/core/$manifest" |
+            jq -r '.requirements[]' > "$RUNNER_TEMP/frontend.txt"
+          .venv/bin/python -m pip install -r "$RUNNER_TEMP/frontend.txt"
+      - name: Install the browser
+        if: matrix.browser != 'chromium'
+        run: .venv/bin/playwright install --with-deps "$BROWSER"
+      - name: Test administration and guest page
         run: .venv/bin/python tests/browser.py
 
   home-assistant:
     name: Home Assistant ${{ matrix.core }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    # Upcoming versions do not block a change. The weekly run reports them.
+    continue-on-error: ${{ matrix.upcoming == true && github.event_name != 'schedule' }}
     strategy:
       fail-fast: false
       matrix:
         core: ["2026.5.0", "stable"]
+        include:
+          - core: beta
+            upcoming: true
+          - core: dev
+            upcoming: true
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
