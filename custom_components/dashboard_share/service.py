@@ -60,6 +60,8 @@ class Service:
         self.changes = Budget(20, 0.5)
         self.starts = Budget(40, 0.2)
         self.rendered = {}
+        # Called after every change of an account.
+        self.changed = lambda: None
         self.running = True
 
     async def hash(self, password, salt=None, trusted=False):
@@ -77,6 +79,7 @@ class Service:
             updated[user] = account
         await self.store.async_save(updated)
         self.accounts = updated
+        self.changed()
         if revoke:
             self.revoke(user)
 
@@ -249,6 +252,35 @@ class Service:
             account["version"] = secrets.token_hex(12)
             await self.commit(user, account)
             return {}
+
+    async def problems(self):
+        """Find shares that their dashboard no longer allows as approved."""
+        found = []
+        catalog = self.source.catalog()
+        for username, account in self.accounts.items():
+            for key, grant in account["grants"].items():
+                if not account["active"] or grant.get("native") is not True:
+                    continue
+                try:
+                    check(key in catalog, "board_missing", 404)
+                    config, _ = boards.scoped(await self.source.load(key), grant)
+                    visible = boards.guest_cards(config, grant.get("fp2") is True)
+                    offered = boards.actions(visible)
+                    check(
+                        all(a in offered for a in grant.get("actions", ())),
+                        "invalid_actions",
+                    )
+                    continue
+                except Denied as err:
+                    reason = str(err)
+                except Exception:
+                    # Guests cannot open it either.
+                    reason = "config_missing"
+                title = catalog.get(key, {}).get("title") or key
+                # Home Assistant adds this to diagnostics. Name nobody.
+                share = fingerprint(account["password"]["salt"] + key)[:16]
+                found.append((reason, share, username, title))
+        return found
 
     async def login(self, data, remote):
         user = string(data.get("username"), 48).strip().lower()

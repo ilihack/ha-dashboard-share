@@ -2,6 +2,7 @@
 
 import asyncio
 import gc
+import json
 import secrets
 import shutil
 import sys
@@ -24,7 +25,7 @@ from homeassistant.components.camera.webrtc import (
     WebRTCError,
 )
 from homeassistant.components.lovelace.const import LOVELACE_DATA
-from homeassistant.components.lovelace.dashboard import LovelaceStorage
+from homeassistant.components.lovelace.dashboard import LovelaceStorage, LovelaceYAML
 from homeassistant.components.persistent_notification import (
     _async_get_or_create_notifications,
 )
@@ -34,6 +35,7 @@ from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -44,6 +46,16 @@ def collect(hass, event_type):
     events = []
     hass.bus.async_listen(event_type, callback(lambda event: events.append(event)))
     return events
+
+
+async def authorization(hass, groups=(GROUP_ID_ADMIN,)):
+    """Sign in to Home Assistant itself, by default as an administrator."""
+    user = await hass.auth.async_create_user("Test", group_ids=[*groups])
+    refresh = await hass.auth.async_create_refresh_token(
+        user, client_id="https://example.com/"
+    )
+    token = hass.auth.async_create_access_token(refresh)
+    return {"Authorization": "Bearer " + token}
 
 
 async def check_routes(hass, credentials):
@@ -59,17 +71,10 @@ async def check_routes(hass, credentials):
             assert response.status == 200, response.status
             assert "Dashboard Share" in await response.text()
         for groups, expected in [([GROUP_ID_ADMIN], 200), ([], 403)]:
-            user = await hass.auth.async_create_user(
-                "Test " + str(expected), group_ids=groups
-            )
-            refresh = await hass.auth.async_create_refresh_token(
-                user, client_id="https://example.com/"
-            )
-            token = hass.auth.async_create_access_token(refresh)
             async with client.post(
                 base + "/admin",
                 json={"op": "list"},
-                headers={"Authorization": "Bearer " + token},
+                headers=await authorization(hass, groups),
             ) as response:
                 assert response.status == expected, response.status
                 assert "digest" not in await response.text()
@@ -359,6 +364,76 @@ async def check_control(hass, grant, call):
     print("Failing and slow devices passed.")
 
 
+async def check_repairs(hass, entry, board, secrets_):
+    """Point out a share that lost its dashboard, and describe it without secrets."""
+
+    async def issues():
+        await hass.async_block_till_done()
+        return {i for domain, i in ir.async_get(hass).issues if domain == entry.domain}
+
+    assert await issues() == set()
+    boards = hass.data[LOVELACE_DATA].dashboards
+    config = await board.async_load(False)
+    del boards["test-dashboard"]
+    hass.bus.async_fire("lovelace_updated", {"url_path": "test-dashboard"})
+    found = await issues()
+    assert len(found) == 1 and "board_missing_" in str(found), found
+    issue = ir.async_get(hass).async_get_issue(entry.domain, *found)
+    # Newer frontends show no button for a plain path.
+    assert issue.learn_more_url == "homeassistant://dashboard-share", issue
+    # Core adds open repairs and more to what the integration tells about itself.
+    assert await async_setup_component(hass, "diagnostics", {})
+    url = f"http://127.0.0.1:8123/api/diagnostics/config_entry/{entry.entry_id}"
+    async with ClientSession(headers=await authorization(hass)) as client:
+        async with client.get(url) as response:
+            assert response.status == 200, response.status
+            text = await response.text()
+    data = json.loads(text)["data"]
+    assert data["problems"] == {"board_missing": 1}, data
+    assert data["accounts"][0]["shares"][0]["entities"]["camera"] == 2, data
+    for secret in ("gast", "storage:test", "sensor.", "tunnel.example", *secrets_):
+        assert secret not in text, secret
+    boards["test-dashboard"] = board
+    await board.async_save(config)
+    assert await issues() == set()
+    print("Repairs and diagnostics passed.")
+
+
+async def check_yaml_dashboard(hass, service):
+    """Core reports some YAML dashboards as changed whenever someone reads them."""
+    path = Path(hass.config.path("odd.yaml"))
+    path.write_text("# Nothing here yet", encoding="utf-8")
+    info = {"filename": path.name, "title": "Odd"}
+    boards = hass.data[LOVELACE_DATA].dashboards
+    boards["odd"] = LovelaceYAML(hass, "odd", info)
+    account = service.accounts["gast"]
+    grants = {**account["grants"], "yaml:odd": account["grants"]["storage:test"]}
+    changed = collect(hass, "lovelace_updated")
+    await service.commit("gast", {**account, "grants": grants}, revoke=False)
+    for _ in range(3):
+        await boards["odd"].async_load(False)
+        await asyncio.sleep(0.1)
+    assert 0 < len(changed) < 10, len(changed)
+    # A change of another dashboard during a review leads to a second one.
+    reviews, finish = [], asyncio.Event()
+
+    async def problems():
+        reviews.append(1)
+        await finish.wait()
+        return []
+
+    service.problems = problems
+    for name in ("test-dashboard", "odd", "test-dashboard"):
+        hass.bus.async_fire("lovelace_updated", {"url_path": name})
+    finish.set()
+    await hass.async_block_till_done()
+    assert len(reviews) == 2, reviews
+    del service.problems
+    del boards["odd"]
+    await service.commit("gast", account, revoke=False)
+    print("YAML dashboard passed.")
+
+
 async def check_control_names(hass):
     """Core must know every action and every value that guests may send."""
     native = sys.modules["custom_components.dashboard_share.native"]
@@ -592,6 +667,10 @@ async def run(folder):
         calendar = TestCalendar()
         await hass.data[CALENDARS].async_add_entities([calendar])
         await check_calendar(service.source, calendar)
+        account = service.accounts["gast"]
+        hidden = (password, key, device, account["password"]["digest"])
+        await check_repairs(hass, entry, board, hidden)
+        await check_yaml_dashboard(hass, service)
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]

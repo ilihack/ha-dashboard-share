@@ -9,5 +9,23 @@
     "abort": {
       "already_configured": "Dashboard Share is set up. Open [Dashboard Share](/dashboard-share) in the sidebar and select **New share**."
     }
+  },
+  "issues": {
+    "board_missing": {
+      "title": "Share without a dashboard",
+      "description": "The guest account **{username}** refers to the dashboard **{dashboard}**, which no longer exists. Remove it from the account in Dashboard Share or delete the account."
+    },
+    "config_missing": {
+      "title": "Dashboard of a share cannot be loaded",
+      "description": "Home Assistant cannot load the dashboard **{dashboard}** that is shared with the guest account **{username}**. Check its configuration."
+    },
+    "invalid_tabs": {
+      "title": "Shared tab is missing",
+      "description": "The dashboard **{dashboard}** no longer has a tab that is shared with the guest account **{username}**, or the tab is not unique anymore. The guest cannot access this dashboard until you correct it. Open the account in Dashboard Share, review the tabs and save."
+    },
+    "invalid_actions": {
+      "title": "Approved button was changed",
+      "description": "A button on the dashboard **{dashboard}** that is approved for the guest account **{username}** was changed or removed. It stays blocked until you approve it again in Dashboard Share."
+    }
   }
 }

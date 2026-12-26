@@ -87,6 +87,16 @@ class LanguageTests(unittest.TestCase):
                     if args and isinstance(args[0], ast.Constant):
                         self.assertIn(args[0].value, english["errors"], file)
 
+    def test_every_repair_is_explained(self):
+        reasons = {"board_missing", "config_missing", "invalid_tabs", "invalid_actions"}
+        for tag in ("en", "de"):
+            file = ROOT / "translations" / f"{tag}.json"
+            issues = json.loads(file.read_text(encoding="utf-8"))["issues"]
+            self.assertEqual(issues.keys(), reasons)
+            for issue in issues.values():
+                self.assertIn("{username}", issue["description"])
+                self.assertIn("{dashboard}", issue["description"])
+
     def test_minimum_core_in_matrix(self):
         root = ROOT.parents[1]
         hacs = json.loads((root / "hacs.json").read_text(encoding="utf-8"))

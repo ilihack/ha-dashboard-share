@@ -872,6 +872,44 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             await self.call("action", id=door_id)
         self.assertFalse(hasattr(self.s.source, "called"))
 
+    async def test_shares_that_need_another_look(self):
+        changes = []
+        self.s.changed = lambda: changes.append(1)
+        view = self.s.source.config["views"][0]
+        card = {"action": "perform-action", "perform_action": "door.open"}
+        view["cards"] = [{"type": "button", "tap_action": card}]
+        offered = (await self.s.admin({"op": "preview", "board": "house"}))["actions"]
+        data = account()
+        grant = data["grants"]["house"]
+        grant.pop("whole")
+        grant.update(tabs=["title:Wohnbereich"], actions=[offered[0]["id"]])
+        await self.setup_guest(grants=data["grants"])
+        self.assertEqual(len(changes), 1)
+
+        async def problems():
+            found = await self.s.problems()
+            shares.update(share for _, share, *_ in found)
+            return [(reason, *names) for reason, _, *names in found]
+
+        shares = set()
+        self.assertEqual(await problems(), [])
+        card["data"] = {"channel": 1}
+        want = ("gast", "Wohnung")
+        self.assertEqual(await problems(), [("invalid_actions", *want)])
+        view["title"] = "Renamed"
+        self.assertEqual(await problems(), [("invalid_tabs", *want)])
+        load, self.s.source.load = self.s.source.load, None
+        self.assertEqual(await problems(), [("config_missing", *want)])
+        self.s.source.load = load
+        self.s.source.catalog = dict
+        self.assertEqual(await problems(), [("board_missing", "gast", "house")])
+        # The notice keeps its identity, which names nobody.
+        self.assertEqual(len(shares), 1)
+        self.assertRegex(*shares, "^[0-9a-f]{16}$")
+        # A disabled account waits for nobody.
+        await self.s.commit("gast", {**self.s.accounts["gast"], "active": False})
+        self.assertEqual((await problems(), len(changes)), ([], 2))
+
     async def test_original_limited_change(self):
         await self.setup_guest("original")
         for idx, name in [(1, "Test"), (0, "<img>")]:

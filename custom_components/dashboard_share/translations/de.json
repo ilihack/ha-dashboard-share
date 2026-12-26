@@ -9,5 +9,23 @@
     "abort": {
       "already_configured": "Dashboard Share ist eingerichtet. Öffne [Dashboard Share](/dashboard-share) in der Seitenleiste und wähle **Neue Freigabe**."
     }
+  },
+  "issues": {
+    "board_missing": {
+      "title": "Freigabe ohne Dashboard",
+      "description": "Das Gastkonto **{username}** verweist auf das Dashboard **{dashboard}**, das es nicht mehr gibt. Entferne es unter Dashboard Share aus dem Konto oder lösche das Konto."
+    },
+    "config_missing": {
+      "title": "Dashboard einer Freigabe nicht lesbar",
+      "description": "Home Assistant kann das Dashboard **{dashboard}** nicht laden, das für das Gastkonto **{username}** freigegeben ist. Prüfe seine Konfiguration."
+    },
+    "invalid_tabs": {
+      "title": "Freigegebener Tab fehlt",
+      "description": "Im Dashboard **{dashboard}** fehlt ein Tab, der für das Gastkonto **{username}** freigegeben ist, oder er ist nicht mehr eindeutig. Der Gast hat bis zur Korrektur keinen Zugriff auf dieses Dashboard. Öffne das Konto unter Dashboard Share, prüfe die Tabs und speichere."
+    },
+    "invalid_actions": {
+      "title": "Freigegebene Taste geändert",
+      "description": "Im Dashboard **{dashboard}** wurde eine Taste geändert oder entfernt, die für das Gastkonto **{username}** freigegeben ist. Sie bleibt gesperrt, bis du sie unter Dashboard Share neu freigibst."
+    }
   }
 }

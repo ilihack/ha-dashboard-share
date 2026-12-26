@@ -59,6 +59,8 @@ Die Linkliste ist nur für Administratoren sichtbar. Hinzufügen und Entfernen �
 
 Bei jedem Konto siehst du die offenen Sitzungen, die letzte Anmeldung und falsche Kennwörter der letzten 24 Stunden. Ein Neustart von Home Assistant setzt diese Angaben zurück. **Überall abmelden** beendet alle Sitzungen und vergisst gemerkte Geräte. Nach zehn falschen Kennwörtern benachrichtigt dich Home Assistant. Jede Anmeldung mit Kennwort löst das Ereignis `dashboard_share_sign_in` mit dem Benutzernamen in `username` aus, jede Bedienung `dashboard_share_action` mit zusätzlich `action` und `entity_id`. Beides steht im Logbuch und eignet sich für Automationen, etwa für eine Nachricht an dich.
 
+Passt eine Freigabe nicht mehr zu ihrem Dashboard, etwa weil ein Tab fehlt oder eine freigegebene Taste geändert wurde, erscheint ein Hinweis unter **Einstellungen → System → Reparaturen**. Für Fehlerberichte kannst du bei der Integration die Diagnosedaten herunterladen. Sie enthalten weder Namen noch Adressen oder Schlüssel.
+
 **Update von 0.1.0**
 
 Die alte Gastansicht entfällt. Alte Freigaben bleiben gesperrt, bis du das Konto unter **Dashboard Share → Bearbeiten** öffnest, die vollständige Freigabe pro Dashboard bestätigst und speicherst. Gastnamen und Reihenfolgen aus der früheren separaten Darstellung werden nicht übernommen.
@@ -157,6 +159,8 @@ Only administrators see the link list. Adding or removing URLs does not change r
 Guests can switch dashboards or sign out using **☰** at the bottom right. Use **Dashboard Share → Edit** to add dashboards to an existing account. **Disable** ends active sessions immediately. To restore access, choose **Edit → Account enabled → Save**. If a personal link got into the wrong hands, select **Create new link**. The old one stops working. Existing accounts keep their previous sign-in until you switch them to a personal link under **Edit**.
 
 Each account shows its open sessions, the last sign-in and wrong passwords of the last 24 hours. Restarting Home Assistant resets these figures. **Sign out everywhere** ends all sessions and forgets remembered devices. After ten wrong passwords, Home Assistant notifies you. Every sign-in with a password fires the event `dashboard_share_sign_in` with the account name in `username`, and every control `dashboard_share_action` with `action` and `entity_id` as well. Both appear in the logbook and work for automations, for example to send you a message.
+
+If a share no longer fits its dashboard, for example because a tab is missing or an approved button was changed, **Settings → System → Repairs** tells you. For bug reports, you can download diagnostics from the integration. They contain no names, addresses or keys.
 
 **Upgrading from 0.1.0**
 

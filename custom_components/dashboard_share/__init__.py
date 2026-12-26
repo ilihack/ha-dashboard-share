@@ -19,13 +19,15 @@ from homeassistant.components.sensor.const import (
     SensorDeviceClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import __version__
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.const import EVENT_LOVELACE_UPDATED, __version__
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.translation import async_get_translations
@@ -618,6 +620,27 @@ async def async_setup(hass, config):
     return True
 
 
+def _point_out(hass, problems):
+    """Tell the owner in Repairs which shares need another look."""
+    known = ir.async_get(hass).issues
+    stale = {issue for domain, issue in known if domain == DOMAIN}
+    for reason, share, username, title in problems:
+        issue = f"{reason}_{share}"
+        stale.discard(issue)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            learn_more_url=f"homeassistant://{PANEL}",
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=reason,
+            translation_placeholders={"username": username, "dashboard": title},
+        )
+    for issue in stale:
+        ir.async_delete_issue(hass, DOMAIN, issue)
+
+
 def _store(hass, entry):
     return Store(
         hass,
@@ -649,6 +672,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
         dt_util.now,
         hass.async_add_executor_job,
     )
+
+    reviewing = asyncio.Lock()
+
+    async def review(*_):
+        # One after the other, so that the latest state wins.
+        async with reviewing:
+            problems = await entry.runtime_data.problems()
+            if entry.runtime_data.running:
+                _point_out(hass, problems)
+
+    @callback
+    def edited(event):
+        # Reading an empty YAML dashboard, or one from the future, reports a change
+        # every time. Do not answer the events of a review with another one.
+        board = hass.data[LOVELACE_DATA].dashboards.get(event.data.get("url_path"))
+        if not (reviewing.locked() and board and board.mode == "yaml"):
+            entry.async_create_task(hass, review())
+
+    entry.runtime_data.changed = lambda: entry.async_create_task(hass, review())
+    entry.async_on_unload(hass.bus.async_listen(EVENT_LOVELACE_UPDATED, edited))
+    entry.async_on_unload(async_at_started(hass, review))
     return True
 
 
@@ -659,6 +703,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
     service.live.prune(())
     async with service.lock:
         frontend.async_remove_panel(hass, PANEL)
+    _point_out(hass, ())
     return True
 
 
