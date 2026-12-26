@@ -62,6 +62,7 @@ FILES = {
     "panel.html": "text/html",
     "panel.js": "text/javascript",
     "language.js": "text/javascript",
+    "conditions.js": "text/javascript",
     "languages.json": "application/json",
 }
 

@@ -127,6 +127,8 @@ class Source:
     def render(self, text, variables):
         self.asked = [*getattr(self, "asked", ()), variables]
         room = self.states[TEMP].state
+        if text == "{{ true }}":
+            return True
         text = text.replace("{{ states('sensor.room') }}", room)
         return text.replace("{{ user }}", variables["user"])
 
@@ -262,6 +264,7 @@ def app(service, admin=False):
         "panel.html",
         "panel.js",
         "language.js",
+        "conditions.js",
     ]:
         file = ROOT / "www" / ("guest.html" if name == "guest" else name)
 

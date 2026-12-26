@@ -175,6 +175,73 @@ async def check_connection(source, guest, frame):
     )
 
 
+async def check_conditions(page):
+    """Decide conditions like Core, and leave open what a guest cannot know."""
+
+    def state(entity="a.on", **rest):
+        return {"condition": "state", "entity_id": entity, **rest}
+
+    def number(entity="a.n", **rest):
+        return {"condition": "numeric_state", "entity_id": entity, **rest}
+
+    def combine(kind, *parts):
+        return {"condition": kind, "conditions": [*parts]}
+
+    yes, no, unknown = state(state="on"), state(state="off"), state("a.x", state="on")
+    cases = [
+        (yes, True),
+        (no, False),
+        (unknown, None),
+        (state(state=["off", "on"]), True),
+        (state(state="a.helper"), True),
+        (state(attribute="mode", state="eco"), True),
+        (state(["a.on", "a.n"], state="on"), False),
+        (state(["a.on", "a.n"], state="on", match="any"), True),
+        (state(state="on", **{"for": {"minutes": 4}}), True),
+        (state(state="on", **{"for": "00:10:00"}), False),
+        (state("a.n", state="5", **{"for": 1}), None),
+        (number(above=4), True),
+        (number(above=5), False),
+        (number(above=4, below="a.limit"), True),
+        (number(below="4.5"), False),
+        (number("a.on", above=0), None),
+        (number("a.gone", below=9), False),
+        (number(above="a.on"), None),
+        (number("a.on", attribute="level", above=6), True),
+        (number(above=1, value_template="{{ 1 }}"), None),
+        (combine("and"), True),
+        (combine("and", yes, unknown), None),
+        (combine("and", no, unknown), False),
+        (combine("or", yes, unknown), True),
+        (combine("or"), False),
+        (combine("not", no), True),
+        (combine("not", no, unknown), None),
+        (combine("not", combine("and", yes, no)), True),
+        ({"condition": "template", "value_template": "yes"}, True),
+        ({"condition": "template", "value_template": "on"}, False),
+        ({"condition": "template", "value_template": "unapproved"}, None),
+        ({"condition": "sun", "after": "sunset"}, None),
+    ]
+    states = {
+        "a.on": {"s": "on", "a": {"mode": "eco", "level": 7}, "lc": 300},
+        "a.n": {"s": "5", "a": {}, "lc": 0},
+        "a.limit": {"s": "6", "a": {}},
+        "a.helper": {"s": "on", "a": {}},
+        "a.gone": {"s": "unavailable", "a": {}},
+    }
+    results = await page.evaluate(
+        """async ([conditions, states]) => {
+        const {decide} = await import("/api/dashboard_share/conditions.js");
+        if (states["a.on"].lc) states["a.on"].lc = Date.now() / 1000 - 300;
+        const texts = {yes: true, on: "on"};
+        return conditions.map(node => decide(node, states, text => texts[text]) ?? null);
+        }""",
+        [[condition for condition, _ in cases], states],
+    )
+    for (condition, want), got in zip(cases, results, strict=True):
+        assert got == want, (condition, want, got)
+
+
 async def check_button(source, frame):
     """A guest triggers an approved action, with or without other controls."""
     source.called = None
@@ -190,6 +257,8 @@ async def check_templates(service, frame):
     """Without approval, only simple reads work. With it, Home Assistant evaluates."""
     raw = frame.get_by_text("Signed in as {{ user }}")
     await expect(raw).to_be_visible()
+    warm = frame.get_by_text("Warm enough")
+    await expect(warm).to_be_visible()
     service.accounts["gast"]["grants"]["house"]["templates"] = True
     # The dashboard loads again and returns to the open tab.
     await expect(raw).to_have_count(0, timeout=9000)
@@ -197,6 +266,7 @@ async def check_templates(service, frame):
     await expect(raw).to_have_count(0)
     service.source.states["sensor.room"].state = "20.5"
     await expect(frame.get_by_text("Hello Lovelace 20.5")).to_be_visible(timeout=9000)
+    await expect(warm).to_be_hidden()
     service.source.states["sensor.room"].state = "23.5"
 
 
@@ -335,6 +405,13 @@ async def main():
                 "content": "Hello Lovelace {{ states('sensor.room') }}",
             },
             {"type": "markdown", "content": "Signed in as {{ user }}"},
+            {
+                "type": "markdown",
+                "content": "Warm enough",
+                "visibility": [
+                    {"condition": "numeric_state", "entity": "sensor.room", "above": 22}
+                ],
+            },
         ],
     }
     service.source.config["views"].append(
@@ -353,31 +430,39 @@ async def main():
     service.source.config["views"].append(
         {
             "title": "Cameras",
-            "cards": [
-                {"type": "picture-entity", "entity": "camera.door"},
+            # Other layouts move cards while they load, which restarts live views in old
+            # frontends.
+            "type": "sections",
+            "sections": [
                 {
-                    "type": "picture-entity",
-                    "entity": "camera.door",
-                    "camera_view": "live",
-                },
-                {
-                    "type": "statistic",
-                    "entity": "sensor.heating",
-                    "stat_type": "change",
-                    "period": {"calendar": {"period": "month"}},
-                },
-                {"type": "history-graph", "entities": ["sensor.heating"]},
-                {"type": "tile", "entity": "binary_sensor.door"},
-                {
-                    "type": "tile",
-                    "entity": "cover.blind",
-                    "features": [{"type": "cover-open-close"}],
-                },
-                {
-                    "type": "calendar",
-                    "initial_view": "listWeek",
-                    "entities": ["calendar.waste"],
-                },
+                    "type": "grid",
+                    "cards": [
+                        {"type": "picture-entity", "entity": "camera.door"},
+                        {
+                            "type": "picture-entity",
+                            "entity": "camera.door",
+                            "camera_view": "live",
+                        },
+                        {
+                            "type": "statistic",
+                            "entity": "sensor.heating",
+                            "stat_type": "change",
+                            "period": {"calendar": {"period": "month"}},
+                        },
+                        {"type": "history-graph", "entities": ["sensor.heating"]},
+                        {"type": "tile", "entity": "binary_sensor.door"},
+                        {
+                            "type": "tile",
+                            "entity": "cover.blind",
+                            "features": [{"type": "cover-open-close"}],
+                        },
+                        {
+                            "type": "calendar",
+                            "initial_view": "listWeek",
+                            "entities": ["calendar.waste"],
+                        },
+                    ],
+                }
             ],
         }
     )
@@ -453,11 +538,11 @@ async def main():
         await expect(fp2).not_to_be_checked()
         await fp2.check()
         await expect(
-            page.get_by_text("Wohnbereich / Floor", exact=False)
+            page.get_by_text("Wohnbereich / Second / Floor", exact=False)
         ).to_be_visible()
         await fp2.uncheck()
         await expect(
-            page.get_by_text("Wohnbereich / Floor", exact=False)
+            page.get_by_text("Wohnbereich / Second / Floor", exact=False)
         ).to_have_count(0)
         await page.get_by_text("Alle auswählen").click()
         await expect(page.get_by_text("Ohne Auswahl", exact=False)).to_be_hidden()
@@ -545,6 +630,7 @@ async def main():
         await expect(guest.locator("header img")).to_have_js_property(
             "naturalWidth", 256
         )
+        await check_conditions(guest)
         await guest.locator("#lang").select_option("de")
         await expect(guest.locator("#login button")).to_have_text("Anmelden")
 

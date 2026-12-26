@@ -1,4 +1,5 @@
 import {translator} from "./language.js";
+import {decide,templatesOf} from "./conditions.js";
 // Load the installed HA application. Only the data connection belongs to Dashboard Share.
 const host = window.parent;
 if (host === window || !host.dashboardShare) throw Error("No guest session");
@@ -100,6 +101,7 @@ function render(text) {
   if (/\{[{%#]/.test(value)) report("template");
   return value;
 }
+const conditions=new Set();
 const historyListeners=new Set();
 async function historyData(msg) {
   const ids=(msg.entity_ids||[]).filter(id=>Object.hasOwn(states,id));
@@ -206,6 +208,19 @@ const conn = {
         listen();
         return ()=>{if(live.delete(session)) fetchData("camera_close",{session}).catch(empty)};
       }
+      case "subscribe_condition":{
+        let last;
+        const evaluate=template=>rendered[position({template})];
+        const update=()=>{
+          const result=decide(msg.condition,states,evaluate);
+          if (result!==last) callback({result:last=result});
+        };
+        const texts=templatesOf(msg.condition).map(template=>position({template}))
+          .filter(index=>index!==undefined).map(index=>watch(index,update));
+        update();
+        conditions.add(update);
+        return ()=>{conditions.delete(update);for (const stop of texts) stop()};
+      }
       case "render_template":{
         if (typeof msg.template!=="string") return unsupported(msg.type);
         const show=result=>callback({result,listeners:{all:false,domains:[],entities:[],time:false}});
@@ -305,6 +320,7 @@ function update(next, texts) {
     for(const update of historyListeners) update(added);
     for (const listener of listeners) listener({a:added,r:removed});
   }
+  for (const decision of conditions) decision();
 }
 const templates=()=>[...watched].filter(([,shows])=>shows.size).map(([index])=>index);
 subscribe({update,connected,templates});

@@ -91,7 +91,7 @@ Sichere vor Schreibfreigaben die Originalkonfiguration. Zum Zurücksetzen die Ka
 
 **Grenzen der Kartenunterstützung**
 
-Das Original-Layout bedeutet keine uneingeschränkte HA-Sitzung. Dashboard Share liefert nur freigegebene Zustände, ausgewählte Attribute und begrenzte Schnittstellen. Native Karten sowie lokale Custom Cards, die damit auskommen, können im Original laufen. Unterstützt sind unter anderem einfache Markdown-Texte mit `{{ states('sensor.room') }}` / `{{ state_attr('sensor.room', 'heat_index') }}`, Wettervorhersagen und einfache Verlaufsabfragen. Beliebige Dienste, Kamera-Streams über HLS oder MJPEG, das Energie-Dashboard, externe Skripte und integrationsspezifische APIs können fehlen. Bei dynamisch erzeugten Karten können Entitätsverweise unerkannt bleiben. Teste jedes Dashboard mit einem Gastkonto. Es gibt keine Ersatzdarstellung.
+Das Original-Layout bedeutet keine uneingeschränkte HA-Sitzung. Dashboard Share liefert nur freigegebene Zustände, ausgewählte Attribute und begrenzte Schnittstellen. Native Karten sowie lokale Custom Cards, die damit auskommen, können im Original laufen. Unterstützt sind unter anderem einfache Markdown-Texte mit `{{ states('sensor.room') }}` / `{{ state_attr('sensor.room', 'heat_index') }}`, Wettervorhersagen, einfache Verlaufsabfragen und Sichtbarkeitsregeln, die sich aus freigegebenen Werten entscheiden lassen. Beliebige Dienste, Kamera-Streams über HLS oder MJPEG, das Energie-Dashboard, externe Skripte und integrationsspezifische APIs können fehlen. Bei dynamisch erzeugten Karten können Entitätsverweise unerkannt bleiben. Teste jedes Dashboard mit einem Gastkonto. Es gibt keine Ersatzdarstellung.
 
 ### Zeitregeln und Betrieb
 
@@ -190,7 +190,7 @@ Back up the original before enabling write access. To undo edits, swap cards bac
 
 **Card compatibility limits**
 
-The original layout runs with a restricted guest data connection. Dashboard Share supplies only approved states, selected attributes and limited APIs. Built-in and local custom cards that can use those interfaces can run in place. Supported features include plain Markdown with simple `{{ states('sensor.room') }}` / `{{ state_attr('sensor.room', 'heat_index') }}` substitutions, weather forecasts and basic history requests. Unrestricted services, camera streams over HLS or MJPEG, the energy dashboard, external scripts and integration-specific APIs may be unavailable. Dynamically generated cards may have undetected entity references. Test each dashboard with a guest account. There is no fallback layout.
+The original layout runs with a restricted guest data connection. Dashboard Share supplies only approved states, selected attributes and limited APIs. Built-in and local custom cards that can use those interfaces can run in place. Supported features include plain Markdown with simple `{{ states('sensor.room') }}` / `{{ state_attr('sensor.room', 'heat_index') }}` substitutions, weather forecasts, basic history requests and visibility conditions that approved values can decide. Unrestricted services, camera streams over HLS or MJPEG, the energy dashboard, external scripts and integration-specific APIs may be unavailable. Dynamically generated cards may have undetected entity references. Test each dashboard with a guest account. There is no fallback layout.
 
 ### Time rules and operation
 
