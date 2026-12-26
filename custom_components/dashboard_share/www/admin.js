@@ -393,7 +393,8 @@ class ShareAdmin extends HTMLElement {
         const scope = node("p","","disclosure");
         tabList.append(node("p",t("tabs_help"),"muted"));
         for (const tab of data.tabs) {
-          const label = tick(tab.title+(tab.key?.startsWith("path:")?" · /"+tab.key.slice(5):""),tabs.has(tab.key),on=>{
+          const label = tick([tab.title,tab.key?.startsWith("path:") && "/"+tab.key.slice(5),
+            tab.hidden && t("hidden_tab")].filter(Boolean).join(" · "),tabs.has(tab.key),on=>{
             if(on) tabs.add(tab.key); else tabs.delete(tab.key);
             scopeChanged();
           });
@@ -454,7 +455,7 @@ class ShareAdmin extends HTMLElement {
           const itemTabs = item=>grant.fp2 ? item.tabs : item.ordinary_tabs;
           const items = data.items.filter(item=>grant.tabs
             ? itemTabs(item).some(key=>tabs.has(key))
-            : grant.fp2 || item.ordinary);
+            : grant.fp2 ? item.whole : item.ordinary);
           available.clear();
           items.forEach(item=>available.add(item.entity));
           for (const id of ids) if (!available.has(id)) ids.delete(id);

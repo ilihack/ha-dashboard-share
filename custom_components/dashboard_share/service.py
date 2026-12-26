@@ -116,15 +116,21 @@ class Service:
                 key = string(data.get("board"))
                 check(key in catalog)
                 config = await self.source.load(key)
-                refs = boards.references(config)
+                whole = boards.references(config)
                 tabs = boards.tab_catalog(config) if "strategy" not in config else []
                 restricted = boards.guest_cards(config)
                 ordinary = boards.references(restricted)
+                # Tabs that are hidden from the whole dashboard can be picked by name.
+                picked = [config["views"][tab["index"]] for tab in tabs]
+                picked = {"views": [boards.unlimited(view) for view in picked]}
+                refs = {**boards.references(picked), **whole}
                 ordinary_tabs = {eid: [] for eid in refs}
                 membership = {eid: [] for eid in refs}
                 for tab in tabs:
                     view = config["views"][tab["index"]]
-                    safe_view = restricted["views"][tab["index"]]
+                    tab["hidden"] = view.get("visible", True) is not True
+                    view = boards.unlimited(view)
+                    safe_view = boards.unlimited(restricted["views"][tab["index"]])
                     tab["fp2"] = safe_view != view
                     for eid in boards.references({"views": [safe_view]}):
                         if eid in ordinary_tabs and tab["key"]:
@@ -141,6 +147,7 @@ class Service:
                             "name": boards.display_name(state, ref),
                             "view": ref["view"],
                             "tabs": membership[eid],
+                            "whole": eid in whole,
                             "ordinary": eid in ordinary,
                             "ordinary_tabs": ordinary_tabs[eid],
                             "editable": ref["card"] is not None,
@@ -603,10 +610,6 @@ class Service:
                 check(False, "forbidden", 403)
             self.authorized(token)
             self.changes.spend(user["username"])
-            if positions is not None:
-                views = list(original["views"])
-                for pos, view in zip(positions, updated["views"], strict=True):
-                    views[pos] = view
-                updated = {**original, "views": views}
+            updated = boards.write_back(original, updated, positions)
             await self.source.save(key, original, updated)
             return {}

@@ -120,6 +120,7 @@
     "clear_all": "Auswahl aufheben",
     "whole": "Ganzes Dashboard",
     "tabs_help": "Wähle mindestens einen Tab. Für deaktivierte Tabs musst du in Lovelace einen eindeutigen URL-Pfad vergeben. Neue Tabs bleiben privat.",
+    "hidden_tab": "sonst ausgeblendet oder nur für bestimmte Benutzer",
     "approve_tabs": "Konfiguration der ausgewählten Tabs und gemeinsame Dashboard-Einstellungen freigeben",
     "missing_tabs": "Wähle mindestens einen Tab aus.",
     "guest_help": "Öffne den vollständigen Link aus deiner Einladung und melde dich mit den Zugangsdaten an, die du erhalten hast.",

@@ -107,6 +107,45 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await self.call("update")
 
+    async def test_tabs_limited_to_certain_users(self):
+        limit = [{"user": "0123456789abcdef"}]
+        house = {
+            "title": "House",
+            "path": "house",
+            "visible": limit,
+            "cards": [{"type": "tile", "entity": TEMP}],
+        }
+        hidden = {"title": "Hidden", "visible": False, "cards": [{"entity": LAMP}]}
+        self.s.source.config["views"] = [house, hidden]
+        preview = await self.s.admin({"op": "preview", "board": "house"})
+        self.assertEqual([tab["hidden"] for tab in preview["tabs"]], [True, True])
+        items = {row["entity"]: row for row in preview["items"]}
+        self.assertEqual(items[TEMP]["tabs"], ["path:house"])
+        self.assertEqual(items[LAMP]["ordinary_tabs"], ["title:Hidden"])
+        # Sharing the whole dashboard leaves them hidden, as in Home Assistant.
+        self.assertFalse(items[TEMP]["whole"] or items[TEMP]["ordinary"])
+        with self.assertRaises(Denied):
+            await self.s.admin(account())
+        # A guest sees tabs that the owner picked by name.
+        data = account()
+        grant = data["grants"]["house"]
+        grant.pop("whole")
+        grant.update(tabs=["path:house"], entities=[TEMP, LAMP])
+        with self.assertRaises(Denied):
+            await self.s.admin(data)
+        grant["entities"].remove(LAMP)
+        await self.setup_guest(mode="original", grants=data["grants"])
+        result = await self.call("open")
+        self.assertEqual(list(result["states"]), [TEMP])
+        self.assertNotIn("visible", result["config"]["views"][0])
+        self.assertNotIn(limit[0]["user"], str(result))
+        # Edits of a guest keep the limit for everyone else.
+        await self.call("rename", index=0, name="Room", label="")
+        cards = [{"type": "tile", "entity": TEMP, "name": "Room"}]
+        self.assertEqual(
+            self.s.source.config["views"], [{**house, "cards": cards}, hidden]
+        )
+
     async def test_invalid_tab_scope_and_legacy_editor(self):
         data = account()
         grant = data["grants"]["house"]

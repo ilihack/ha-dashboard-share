@@ -120,6 +120,7 @@
     "clear_all": "Clear selection",
     "whole": "Entire dashboard",
     "tabs_help": "Select at least one tab. Assign a unique URL path in Lovelace to enable unavailable tabs. New tabs stay private.",
+    "hidden_tab": "otherwise hidden or limited to certain users",
     "approve_tabs": "Share selected tab configurations and shared dashboard settings",
     "missing_tabs": "Select at least one tab.",
     "guest_help": "Open the complete link from your invitation and sign in with the credentials you received.",

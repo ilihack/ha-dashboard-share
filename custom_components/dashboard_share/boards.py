@@ -46,8 +46,16 @@ def tab_catalog(config):
     return tabs
 
 
+def unlimited(view):
+    """Home Assistant hides some views from all or most users, guests included."""
+    return {key: value for key, value in view.items() if key != "visible"}
+
+
 def scoped(config, grant):
-    """Return only authorized views and their original positions for write-back."""
+    """Return only authorized views and their original positions for write-back.
+
+    Views that the owner picked by name are shared even if they are hidden otherwise.
+    """
     if "tabs" not in grant:
         return config, None
     keys = grant["tabs"]
@@ -63,7 +71,18 @@ def scoped(config, grant):
         "invalid_tabs",
         403,
     )
-    return {**config, "views": [config["views"][i] for i in positions]}, positions
+    views = [unlimited(config["views"][i]) for i in positions]
+    return {**config, "views": views}, positions
+
+
+def write_back(original, updated, positions):
+    """Put edited views back where they came from, along with their visibility."""
+    if positions is None:
+        return updated
+    views = list(original["views"])
+    for position, view in zip(positions, updated["views"], strict=True):
+        views[position] = {**views[position], **view}
+    return {**original, "views": views}
 
 
 def guest_cards(config, allow_fp2=False, entities=None):

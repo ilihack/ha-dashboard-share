@@ -35,6 +35,8 @@ Unter **Dashboard Share → Bearbeiten → Dashboards und Rechte** kannst du zum
 2. Bestätige die Freigabe der Tab-Konfiguration. Prüfe die gefilterte Entitätsliste und speichere. Teste auch Links zwischen Karten und Ansichten.
 3. Neue Freigaben starten ohne ausgewählte Tabs. Neue Tabs bleiben bei Einzelwahl ausgeschlossen. Bestehende Freigaben ohne Tab-Auswahl umfassen weiterhin das ganze Dashboard.
 
+Ausgewählte Tabs sieht der Gast auch dann, wenn Home Assistant sie sonst ausblendet oder nur bestimmten Benutzern zeigt. Gibst du das gesamte Dashboard frei, bleiben solche Tabs beim Gast ausgeblendet und ohne Live-Daten.
+
 Die Auswahl folgt dem URL-Pfad des Tabs, ersatzweise seinem Titel. Verwende eindeutige, dauerhafte Pfade und nutze freigegebene Pfade oder Titel nie für private Inhalte. Die Reihenfolge darf sich ändern. Fehlt eine Kennung oder wird sie mehrdeutig, sperrt der Server den Zugriff auf dieses Dashboard bis zur Korrektur. Bei ausgegrauten Tabs vergib in Lovelace einen eindeutigen URL-Pfad. Automatisch per Strategie erzeugte Dashboards unterstützen keine Tab-Auswahl.
 
 **FP2 und mehrfach verwendete Sensoren ab 0.4.3**
@@ -128,6 +130,8 @@ Under **Dashboard Share → Edit → Dashboards and permissions**, you can share
 1. Select Living room. For an existing whole-dashboard share, first clear **Share entire dashboard including hidden and future tabs**. Check the displayed tab list before saving. Include any required subviews explicitly.
 2. Confirm sharing the selected tab configurations. Review the filtered list of entities and save. Test links between cards and views.
 3. New shares start with no tabs selected. New tabs stay excluded when sharing individual tabs. Existing shares without a tab selection continue to include the entire dashboard.
+
+Guests see selected tabs even if Home Assistant hides them otherwise or shows them only to certain users. If you share the entire dashboard, such tabs stay hidden from guests and without live data.
 
 Selection follows the tab URL path or, if absent, its title. Use stable, unique paths and never reuse a shared path or title for private content. Reordering is safe. If an identifier disappears or becomes ambiguous, the server blocks access to that dashboard until corrected. For disabled tabs, assign a unique URL path in Lovelace. Strategy-generated dashboards do not support tab selection.
 
