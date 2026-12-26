@@ -168,6 +168,20 @@ async def check_connection(source, guest, frame):
     )
 
 
+async def check_templates(service, frame):
+    """Without approval, only simple reads work. With it, Home Assistant evaluates."""
+    raw = frame.get_by_text("Signed in as {{ user }}")
+    await expect(raw).to_be_visible()
+    service.accounts["gast"]["grants"]["house"]["templates"] = True
+    await expect(raw).to_have_count(0, timeout=9000)
+    await frame.get_by_role("tab", name="Second view").click(timeout=18000)
+    await expect(frame.get_by_text("Signed in as gast")).to_be_visible()
+    await expect(raw).to_have_count(0)
+    service.source.states["sensor.room"].state = "20.5"
+    await expect(frame.get_by_text("Hello Lovelace 20.5")).to_be_visible(timeout=9000)
+    service.source.states["sensor.room"].state = "23.5"
+
+
 async def check_remembered_device(service, guest, frame):
     """Neither a restart nor a new page asks for the password again."""
     tile = frame.locator("hui-tile-card")
@@ -292,7 +306,8 @@ async def main():
             {
                 "type": "markdown",
                 "content": "Hello Lovelace {{ states('sensor.room') }}",
-            }
+            },
+            {"type": "markdown", "content": "Signed in as {{ user }}"},
         ],
     }
     service.source.config["views"].append(
@@ -563,6 +578,8 @@ async def main():
         await frame.get_by_role("tab", name="Second").click()
         await expect(frame.get_by_text("Hello Lovelace 23.5")).to_be_visible()
         await check_connection(service.source, guest, frame)
+        await frame.get_by_role("tab", name="Second view").click()
+        await check_templates(service, frame)
         await check_reads(service.source, guest)
         await check_cameras(service.source, page, guest, frame)
         await page.reload()

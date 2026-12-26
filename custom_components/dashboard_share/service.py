@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import re
 import secrets
+import time
 from collections import defaultdict
 from functools import partial
 
@@ -57,6 +58,7 @@ class Service:
         self.requests = Budget(300, 10)
         self.changes = Budget(20, 0.5)
         self.starts = Budget(40, 0.2)
+        self.rendered = {}
         self.running = True
 
     async def hash(self, password, salt=None, trusted=False):
@@ -395,6 +397,31 @@ class Service:
         )
         return requested
 
+    def render(self, user, board, revision, texts, wanted):
+        """Evaluate templates of approved views, but spend little time on them.
+
+        Guests only name positions. All values come from the saved dashboard.
+        """
+        check(
+            isinstance(wanted, list)
+            and len(wanted) <= 200
+            and all(type(i) is int and 0 <= i < len(texts) for i in wanted),
+            "forbidden",
+            403,
+        )
+        if self.rendered.get((user, board), (None,))[0] != revision:
+            self.rendered[user, board] = (revision, {})
+        known = self.rendered[user, board][1]
+        for i in wanted:
+            now = time.monotonic()
+            if i not in known or known[i][0] <= now:
+                text, card = texts[i]
+                variables = {"config": card, "user": user, "entity": card.get("entity")}
+                value = self.source.render(text, variables)
+                pause = max(2, 50 * (time.monotonic() - now))
+                known[i] = (now + pause, value)
+        return {i: known[i][1] for i in wanted}
+
     async def forecast(self, data, token):
         _, allowed = await self.scope(token, data.get("board"))
         eid = string(data.get("entity"), 256)
@@ -549,9 +576,18 @@ class Service:
                     if eid in refs and (state := self.source.state(eid)) is not None
                 }
                 config_id = revision
+                texts = []
+                if grant.get("templates") is True:
+                    texts = boards.templates(visible)
+                # Positions of an outdated page may mean something else by now.
+                known = data.get("revision") == revision
+                wanted = data.get("templates", []) if known else []
                 if op == "open":
                     # Right after a restart, some of them have no state yet.
                     metadata["entities"] = [eid for eid in ids if eid in refs]
+                    metadata["templates"] = [
+                        {"template": text, "config": card} for text, card in texts
+                    ]
                     metadata["config"] = boards.guest_cards(
                         config, grant.get("fp2") is True, set(states)
                     )
@@ -566,6 +602,13 @@ class Service:
                     "history": grant["history"],
                     "statistics": grant.get("statistics") is True,
                     "camera": grant.get("camera") is True,
+                    "rendered": self.render(
+                        user["username"],
+                        key,
+                        revision,
+                        texts,
+                        wanted,
+                    ),
                     "revision": revision,
                 }
             if op == "read":

@@ -1,4 +1,5 @@
 import asyncio
+import time
 import unittest
 from datetime import timedelta
 from types import SimpleNamespace
@@ -442,6 +443,83 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         state.attributes["heat_index"] = {"private": "new shape"}
         self.assertNotIn("heat_index", (await self.call("update"))["states"][TEMP]["a"])
 
+    async def test_templates_come_from_the_saved_dashboard(self):
+        text = "{{ states('sensor.room') }} for {{ user }}"
+        cards = self.s.source.config["views"][0]["sections"][0]["cards"]
+        shown = {"type": "markdown", "content": text}
+        cards.append(shown)
+        cards.append({"type": "custom:x", "entity": LAMP, "tiles": [{"name": text}]})
+        plan = {"elements": [{"entity": HIDDEN, "label": "{{ private }}"}]}
+        cards.append({"type": "custom:fp2-x", "title": text, "floorplan": plan})
+        hidden = {"type": "markdown", "content": "{{ hidden }}"}
+        self.s.source.config["views"][1]["cards"].append(hidden)
+        cards.append({"type": "markdown", "content": "Plain { text }"})
+        await self.setup_guest()
+        result = await self.call("open")
+        self.assertEqual((result["templates"], result["rendered"]), ([], {}))
+        with self.assertRaises(Denied):
+            await self.call("update", revision=result["revision"], templates=[0])
+        grant = self.s.accounts["gast"]["grants"]["house"]
+        del grant["templates"]
+        self.assertEqual((await self.call("open"))["templates"], [])
+        grant["templates"] = True
+        # Floor plans and hidden tabs keep theirs to themselves.
+        grant["fp2"] = True
+        plans = (await self.call("open"))["templates"]
+        grant["fp2"] = False
+        result = await self.call("open")
+        self.assertEqual(result["templates"], plans)
+        self.assertEqual(
+            result["templates"],
+            [
+                {"template": text, "config": shown},
+                {"template": text, "config": {"name": text}},
+            ],
+        )
+        self.assertFalse(hasattr(self.s.source, "asked"))
+
+        async def update(*wanted, **changes):
+            request = {"revision": result["revision"], "templates": [*wanted]}
+            return (await self.call("update", **{**request, **changes}))["rendered"]
+
+        now = time.monotonic()
+        with (
+            patch("share.service.time.monotonic", side_effect=lambda: now),
+            patch.object(
+                self.s.sessions, "authorize", return_value=self.s.accounts["gast"]
+            ),
+        ):
+            self.assertEqual(await update(0, 1), dict.fromkeys((0, 1), "21.7 for gast"))
+            self.assertEqual(
+                self.s.source.asked[0],
+                {"config": shown, "user": "gast", "entity": None},
+            )
+            # Many requests cause little work.
+            self.s.source.states[TEMP].state = "25"
+            self.assertEqual(await update(0), {0: "21.7 for gast"})
+            self.assertEqual(len(self.s.source.asked), 2)
+            now += 2
+            self.assertEqual(await update(0), {0: "25 for gast"})
+            for wanted in ((2,), (-1,), (True,), ("0",), (0,) * 201):
+                with self.assertRaises(Denied):
+                    await update(*wanted)
+            with self.assertRaises(Denied):
+                await update(templates="0")
+            # An outdated page learns about the change instead of a wrong text.
+            self.assertEqual(await update(5, revision="old"), {})
+
+            def slow(text, variables):
+                nonlocal now
+                now += 0.5
+                return "slow"
+
+            self.s.source.render = slow
+            now += 2
+            self.assertEqual(await update(0), {0: "slow"})
+            self.s.source.render = None
+            now += 24
+            self.assertEqual(await update(0), {0: "slow"})
+
     async def test_history_is_optional_and_scoped(self):
         await self.setup_guest()
         with self.assertRaises(Denied):
@@ -695,7 +773,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             await self.call("read")
 
     async def test_right_validation(self):
-        for right in ("control", "history", "statistics", "camera"):
+        for right in ("control", "history", "statistics", "camera", "templates"):
             for value in (None, 1, "true"):
                 data = account()
                 data["grants"]["house"][right] = value

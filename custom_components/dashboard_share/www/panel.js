@@ -2,7 +2,7 @@ import {translator} from "./language.js";
 // Load the installed HA application. Only the data connection belongs to Dashboard Share.
 const host = window.parent;
 if (host === window || !host.dashboardShare) throw Error("No guest session");
-const { initial, locale, fetchData, service, subscribe, report } = host.dashboardShare(window);
+const { initial, locale, fetchData, service, subscribe, refresh, report } = host.dashboardShare(window);
 const path = initial.path;
 const t=translator(locale);
 document.documentElement.lang = locale;
@@ -62,7 +62,24 @@ const userData = {language:locale,showAdvanced:false,default_panel:path};
 function unsupported(type) {
   throw Object.assign(new Error(t("unsupported_op")+" · "+type),{code:"unauthorized"});
 }
-// Substitute only explicit state reads. Never send guest expressions to HA's template engine.
+// With approval, Home Assistant evaluates the templates of the saved cards. The page
+// names their positions and never sends expressions of its own.
+const watched=new Map();
+let rendered={};
+function position(msg) {
+  const card=JSON.stringify(msg.variables?.config);
+  const found=initial.templates.flatMap(({template},i)=>template===msg.template?[i]:[]);
+  return found.find(i=>JSON.stringify(initial.templates[i].config)===card) ?? found[0];
+}
+function watch(index, callback) {
+  const show=()=>{if(index in rendered) callback(rendered[index])};
+  if(!watched.has(index)) watched.set(index,new Set());
+  watched.get(index).add(show);
+  show();
+  refresh();
+  return ()=>watched.get(index).delete(show);
+}
+// Without approval, substitute only simple reads of approved states.
 const templateListeners=new Set();
 function render(text) {
   const value=text.replace(/\{\{\s*states\(\s*['"]([a-z0-9_]+\.[a-z0-9_]+)['"]\s*\)\s*\}\}/g,
@@ -168,7 +185,10 @@ const conn = {
       }
       case "render_template":{
         if (typeof msg.template!=="string") return unsupported(msg.type);
-        const update=()=>callback({result:render(msg.template),listeners:{all:false,domains:[],entities:[],time:false}});
+        const show=result=>callback({result,listeners:{all:false,domains:[],entities:[],time:false}});
+        const index=position(msg);
+        if (index!==undefined) return watch(index,show);
+        const update=()=>show(render(msg.template));
         update();
         templateListeners.add(update);
         return ()=>templateListeners.delete(update);
@@ -241,7 +261,10 @@ function connected(up) {
   // The connection library starts over with the first states after a reconnect.
   if(up) for(const listener of listeners) listener({a:states});
 }
-function update(next) {
+function update(next, texts) {
+  const changed = Object.keys(texts).filter(index=>texts[index]!==rendered[index]);
+  rendered = {...rendered,...texts};
+  for (const index of changed) for (const show of watched.get(Number(index))||[]) show();
   const removed = Object.keys(states).filter(k=>!(k in next));
   const added = Object.fromEntries(Object.entries(next).filter(([id,state])=>
     JSON.stringify(state)!==JSON.stringify(states[id])));
@@ -252,7 +275,8 @@ function update(next) {
     for (const listener of listeners) listener({a:added,r:removed});
   }
 }
-subscribe({states:update,connected});
+const templates=()=>[...watched].filter(([,shows])=>shows.size).map(([index])=>index);
+subscribe({update,connected,templates});
 function guard(ev) {
   const id = ev.detail?.entityId ?? ev.detail?.dialogParams?.entityId;
   if (!initial.details || (id && !Object.hasOwn(states,id))) {

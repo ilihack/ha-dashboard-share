@@ -4,7 +4,8 @@ import asyncio
 import logging
 from contextlib import suppress
 from datetime import timedelta
-from functools import partial
+from functools import lru_cache, partial
+from math import isfinite
 from pathlib import Path
 
 import hass_frontend
@@ -20,12 +21,13 @@ from homeassistant.components.sensor.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
@@ -80,6 +82,7 @@ class Lovelace:
         self.hass = hass
         self.catalogs = catalogs
         self.state = hass.states.get
+        self.template = lru_cache(maxsize=200)(partial(Template, hass=hass))
 
     async def app_origins(self):
         config = self.hass.config
@@ -223,6 +226,17 @@ class Lovelace:
                 "entity": special_icons,
             },
         }
+
+    def render(self, text, variables):
+        """Evaluate a template that the owner wrote. Its errors stay in Core."""
+        try:
+            result = self.template(text).async_render(variables, strict=True)
+        except TemplateError:
+            return ""
+        plain = isinstance(result, (bool, int, str)) or (
+            isinstance(result, float) and isfinite(result)
+        )
+        return result if plain else str(result)
 
     async def history(self, entities):
         if "recorder" not in self.hass.config.components:
@@ -603,7 +617,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
         webcomponent_name="dashboard-share-admin",
         sidebar_title="Dashboard Share",
         sidebar_icon="mdi:account-key-outline",
-        module_url=f"{BASE}/admin.js?v=15",
+        module_url=f"{BASE}/admin.js?v=16",
         require_admin=True,
     )
     entry.runtime_data = Service(

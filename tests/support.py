@@ -124,6 +124,12 @@ class Source:
             },
         }
 
+    def render(self, text, variables):
+        self.asked = [*getattr(self, "asked", ()), variables]
+        room = self.states[TEMP].state
+        text = text.replace("{{ states('sensor.room') }}", room)
+        return text.replace("{{ user }}", variables["user"])
+
     async def history(self, entities):
         return {eid: [{"lu": NOW.timestamp(), "s": "20"}] for eid in entities}
 

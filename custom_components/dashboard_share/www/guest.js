@@ -140,11 +140,11 @@ async function poll() {
   const seq=serial;
   clearTimeout(timer);
   try {
-    const result=await request("update");
+    const result=await request("update",{templates:panel?.templates()});
     online(true);
     if (seq!==serial) return;
     if (result.config_id!==live.config_id) return select(current);
-    panel?.states(result.states);
+    panel?.update(result.states,result.rendered);
     clearTimeout(timer);
     timer=setTimeout(poll,document.hidden?60000:quick>0?1000:4000);
     quick--;
@@ -152,6 +152,7 @@ async function poll() {
 }
 for (const [target,type] of [[window,"online"],[document,"visibilitychange"]])
   target.addEventListener(type,()=>{if (live && !document.hidden) poll()});
+const soon=()=>{if (live) {clearTimeout(timer);timer=setTimeout(poll,50)}};
 // Show the result of an action at once, also of devices that report it a little later.
 const act=args=>request("control",args).finally(()=>{quick=3;poll()});
 // A browser opens only a few connections. Read three things at a time and leave some
@@ -283,7 +284,7 @@ async function select(key) {
   window.dashboardShare=win=>{
     if(win!==frame.contentWindow||seq!==serial) throw Error("Expired");
     return {fetchData:(op,args)=>operations[op](op,args),initial:structuredClone(live),locale:$("#lang").value,
-      service:act,subscribe:listener=>{panel=listener},report};
+      service:act,subscribe:listener=>{panel=listener},refresh:soon,report};
   };
   frame.src="/api/dashboard_share/panel.html";
   $("#mount").append(frame);

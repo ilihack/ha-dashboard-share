@@ -227,6 +227,24 @@ async def check_texts(hass, source):
     print("Translated states and icons passed.")
 
 
+async def check_templates(source):
+    """Evaluate a text of the owner with all functions of Core."""
+    card = {"type": "markdown", "entity": "sensor.test"}
+    variables = {"config": card, "user": "gast", "entity": card["entity"]}
+    for text, want in (
+        ("{% for i in (1, 2) %}{{ i }}{{ user }} {% endfor %}", "1gast 2gast"),
+        ("{{ config.type }} {{ states(entity) }}", "markdown 21"),
+        ("{{ states('sensor.test') | int * 2 }}", 42),
+        ("{{ [1, now().year > 2000] }}", "[1, True]"),
+        ("{{ float('inf') }}", "inf"),
+        ("{{ undefined.value }}", ""),
+        ("{% endfor %}", ""),
+    ):
+        result = source.render(text, variables)
+        assert result == want, (text, result)
+    print("Templates passed.")
+
+
 async def check_control(hass, grant, call):
     """A failing or slow device neither ends the session nor blocks the guest."""
     grant["control"] = True
@@ -477,6 +495,7 @@ async def run(folder):
         grant = service.accounts["gast"]["grants"]["storage:test"]
         await check_control(hass, grant, call)
         await check_texts(hass, service.source)
+        await check_templates(service.source)
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]

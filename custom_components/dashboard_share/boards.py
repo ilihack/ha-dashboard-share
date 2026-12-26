@@ -51,6 +51,15 @@ def unlimited(view):
     return {key: value for key, value in view.items() if key != "visible"}
 
 
+def shown(config):
+    """List the views that Home Assistant does not hide from guests."""
+    return [
+        view
+        for view in config.get("views", [])
+        if isinstance(view, dict) and view.get("visible", True) is True
+    ]
+
+
 def scoped(config, grant):
     """Return only authorized views and their original positions for write-back.
 
@@ -85,6 +94,12 @@ def write_back(original, updated, positions):
     return {**original, "views": views}
 
 
+def floor_plan(node):
+    """Floor plans show rooms and devices of their own. They need a separate right."""
+    kind = node.get("type")
+    return isinstance(kind, str) and kind.lower().startswith("custom:fp2-")
+
+
 def guest_cards(config, allow_fp2=False, entities=None):
     """Filter FP2 cards before indexing or sending a guest copy. Never edit storage."""
 
@@ -93,8 +108,7 @@ def guest_cards(config, allow_fp2=False, entities=None):
             return [visit(item) for item in value]
         if not isinstance(value, dict):
             return value
-        kind = value.get("type")
-        fp2 = isinstance(kind, str) and kind.lower().startswith("custom:fp2-")
+        fp2 = floor_plan(value)
         if fp2 and not allow_fp2:
             # A panel view still needs one card. Keep its slot but send no private fields.
             return {"type": "markdown", "content": "🔒"}
@@ -148,8 +162,7 @@ def references(config):
                     else None,
                 },
             )
-        kind = node.get("type")
-        if isinstance(kind, str) and kind.lower().startswith("custom:fp2-"):
+        if floor_plan(node):
             plan = node.get("floorplan")
             if isinstance(plan, dict) and isinstance(plan.get("elements"), list):
                 for element in plan["elements"]:
@@ -204,6 +217,25 @@ def references(config):
         if count > 1:
             result[eid]["card"] = None
     return result
+
+
+def templates(config):
+    """List texts with template code that guests may see, each with its card."""
+    found = []
+
+    def visit(node):
+        if isinstance(node, list):
+            for item in node:
+                visit(item)
+        elif isinstance(node, dict) and not floor_plan(node):
+            for value in node.values():
+                if isinstance(value, str) and ("{{" in value or "{%" in value):
+                    found.append((value, node))
+                else:
+                    visit(value)
+
+    visit(shown(config))
+    return found
 
 
 def display_name(state, ref):
@@ -295,7 +327,7 @@ def validate_grant(request, refs, storage):
         request.get("native") is True
         and all(
             type(request.get(right, False)) is bool
-            for right in ("control", "history", "statistics", "camera")
+            for right in ("control", "history", "statistics", "camera", "templates")
         ),
         "approval_required",
     )
@@ -309,6 +341,7 @@ def validate_grant(request, refs, storage):
         "history": request.get("history", False),
         "statistics": request.get("statistics", False),
         "camera": request.get("camera", False),
+        "templates": request.get("templates", False),
     }
 
 
