@@ -80,6 +80,11 @@ async def check_cameras(source, page, guest, frame):
     await frame.get_by_role("tab", name="Cameras").click()
     await expect(frame.locator("hui-statistic-card")).to_contain_text("153")
     await expect(frame.locator("hui-history-graph-card canvas").first).to_be_visible()
+    door = frame.locator("hui-tile-card").filter(has_text="Kellertür")
+    await expect(door).to_contain_text("Offen")
+    await expect(door.locator("ha-state-icon ha-icon")).to_have_js_property(
+        "icon", "mdi:door-open"
+    )
     await expect(frame.locator("hui-image img")).to_have_js_property(
         "naturalWidth", 256
     )
@@ -169,10 +174,8 @@ async def check_remembered_device(service, guest, frame):
     await frame.get_by_role("tab", name="Wohnbereich").click()
     await expect(tile).to_be_visible()
     service.sessions.tokens.clear()
-    service.source.states["sensor.room"].state = "18.5"
-    await expect(frame.get_by_text("18,5", exact=False).first).to_be_visible(
-        timeout=9000
-    )
+    service.source.states["sensor.room"].state = "18.5432"
+    await expect(tile).to_contain_text("18,5\N{NO-BREAK SPACE}°C", timeout=9000)
     await guest.reload()
     await expect(tile).to_be_visible(timeout=18000)
     await expect(guest.locator("#login")).to_be_hidden()
@@ -214,6 +217,9 @@ async def check_access_time(service, guest, frame, tile):
     await guest.unroute("**/guest.js")
 
 
+FAILURE = "Das Gerät hat den Befehl nicht ausgeführt."
+
+
 async def check_quick_answer(source, frame):
     """Guests see what they switched without waiting for the next regular update."""
     lamp = source.states["light.room"]
@@ -241,7 +247,7 @@ async def check_quick_answer(source, frame):
     await expect(switch).to_be_checked(timeout=9000)
 
 
-async def check_failing_device(source, frame, errors):
+async def check_failing_device(source, frame):
     """Name a failure where Home Assistant does. The guest stays signed in."""
     control = source.control
 
@@ -250,12 +256,8 @@ async def check_failing_device(source, frame, errors):
 
     source.control = fail
     await frame.get_by_role("switch").first.press("Space")
-    message = "Das Gerät hat den Befehl nicht ausgeführt."
-    await expect(frame.get_by_text(message, exact=False).first).to_be_visible()
+    await expect(frame.get_by_text(FAILURE, exact=False).first).to_be_visible()
     source.control = control
-    # Newer frontends show the message and pass the error on.
-    assert set(errors) <= {message}, errors
-    errors.clear()
 
 
 async def check_save_position(page):
@@ -323,12 +325,14 @@ async def main():
                     "period": {"calendar": {"period": "month"}},
                 },
                 {"type": "history-graph", "entities": ["sensor.heating"]},
+                {"type": "tile", "entity": "binary_sensor.door"},
             ],
         }
     )
     for eid, name, features in (
         ("camera.door", "Haustür", 2),
         ("sensor.heating", "Heizung", 0),
+        ("binary_sensor.door", "Kellertür", 0),
     ):
         service.source.states[eid] = SimpleNamespace(
             entity_id=eid,
@@ -337,6 +341,7 @@ async def main():
             last_changed=NOW,
             attributes={"friendly_name": name, "supported_features": features},
         )
+    service.source.states["binary_sensor.door"].attributes["device_class"] = "door"
 
     async def history(entities):
         points = [{"lu": time.time() - hour * 3600, "s": str(hour)} for hour in (3, 1)]
@@ -551,7 +556,7 @@ async def main():
             timeout=9000
         )
         await check_quick_answer(service.source, frame)
-        await check_failing_device(service.source, frame, errors)
+        await check_failing_device(service.source, frame)
         await frame.locator("hui-tile-card").click()
         await expect(frame.get_by_role("dialog")).to_be_visible()
         await frame.get_by_role("button", name="Schließen").first.click()
@@ -566,7 +571,7 @@ async def main():
         ).to_be_visible()
         assert BASE + "/guest" in guest.url
         await guest.locator("#options").click()
-        await expect(guest.get_by_text("Umbenennen")).to_be_visible()
+        await expect(guest.get_by_text("Umbenennen").first).to_be_visible()
         await guest.locator("#close").click()
         await check_remembered_device(service, guest, frame)
         await page.goto(str(server.make_url("/?zz")))
@@ -611,7 +616,8 @@ async def main():
         await page.get_by_text("Disable", exact=True).click()
         await expect(guest.locator("#login")).to_be_visible(timeout=14000)
         await expect(guest.locator("#mount")).to_be_empty()
-        assert not errors, errors
+        # Newer frontends show the message of a failed action and pass the error on.
+        assert set(errors) <= {FAILURE}, errors
         await browser.close()
         print(
             "DE/EN admin and guest, native Lovelace, custom resource, cameras, statistics, details, navigation, revocation passed."

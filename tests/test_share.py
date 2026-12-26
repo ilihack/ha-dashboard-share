@@ -396,6 +396,13 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         data = await self.call("open")
         self.assertEqual(data["config"], self.s.source.config)
         self.assertEqual(set(data["states"]), {LAMP, TEMP})
+        # Right after a restart, an approved entity may not have a state yet.
+        lamp = self.s.source.states.pop(LAMP)
+        data = await self.call("open")
+        self.assertEqual(set(data["states"]), {TEMP})
+        self.assertEqual(data["entities"], [TEMP, LAMP])
+        self.s.source.states[LAMP] = lamp
+        self.assertEqual(set((await self.call("update"))["states"]), {LAMP, TEMP})
         self.assertNotIn("never-export", str(data))
         with self.assertRaises(Denied):
             await self.call("control", domain="light", service="toggle", entity=LAMP)

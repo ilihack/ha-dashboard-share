@@ -493,6 +493,16 @@ class Service:
             return await getattr(self, op)(data, token)
         if op in CAMERA:
             return await self.camera(op, data, token)
+        result = await self.show(op, data, token)
+        if op == "open":
+            result["texts"] = await self.source.texts(
+                data.get("lang"), result["entities"]
+            )
+            self.authorized(token)
+        return result
+
+    async def show(self, op, data, token):
+        """Everything that reads or edits the dashboard itself."""
         async with self.lock:
             user = self.authorized(token)
             grants = user["grants"]
@@ -540,6 +550,8 @@ class Service:
                 }
                 config_id = revision
                 if op == "open":
+                    # Right after a restart, some of them have no state yet.
+                    metadata["entities"] = [eid for eid in ids if eid in refs]
                     metadata["config"] = boards.guest_cards(
                         config, grant.get("fp2") is True, set(states)
                     )

@@ -106,6 +106,24 @@ class Source:
             "themes": {"themes": {}, "default_theme": "default"},
         }
 
+    async def texts(self, locale, entities):
+        self.locale = locale
+        german = str(locale).startswith("de")
+        prefix = "component.binary_sensor.entity_component.door"
+        return {
+            "entities": {TEMP: {"dp": 1}},
+            "names": {
+                "entity_component": {
+                    f"{prefix}.state.on": "Offen" if german else "Open"
+                }
+            },
+            "icons": {
+                "entity_component": {
+                    "binary_sensor": {"door": {"default": "mdi:door-open"}}
+                }
+            },
+        }
+
     async def history(self, entities):
         return {eid: [{"lu": NOW.timestamp(), "s": "20"}] for eid in entities}
 

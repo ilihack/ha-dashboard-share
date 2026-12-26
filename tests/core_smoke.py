@@ -30,6 +30,7 @@ from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 from webrtc_models import RTCIceCandidateInit
@@ -194,6 +195,36 @@ async def check_cameras(camera, call):
         assert events == [{"type": "error", "code": "webrtc_offer_failed"}], events
     await denied(call("camera_offer", entity="camera.still", offer="v=0"), 400)
     print("Camera pictures and live view setup passed.")
+
+
+async def check_texts(hass, source):
+    """Translate states without telling guests which integrations are installed."""
+    registry = er.async_get(hass)
+    sun = registry.async_get_or_create(
+        "binary_sensor", "sun", "rising", translation_key="solar_rising"
+    )
+    power = registry.async_get_or_create("sensor", "shelly", "power")
+    options = {"suggested_display_precision": 3, "display_precision": 1}
+    registry.async_update_entity_options(power.entity_id, "sensor", options)
+    texts = await source.texts("de-AT", [sun.entity_id, power.entity_id, "light.none"])
+    assert texts["entities"] == {
+        sun.entity_id: {"pl": "p0", "tk": "solar_rising"},
+        power.entity_id: {"dp": 1},
+    }, texts["entities"]
+    names = texts["names"]["entity_component"]
+    closed = names["component.binary_sensor.entity_component.door.state.off"]
+    assert closed == "Geschlossen", closed
+    assert "component.light.entity_component._.state.off" in names
+    names = texts["names"]["entity"]
+    assert "component.p0.entity.binary_sensor.solar_rising.state.on" in names, names
+    assert all(".p0.entity.binary_sensor.solar_rising." in name for name in names)
+    icons = texts["icons"]["entity_component"]
+    assert set(icons) == {"binary_sensor", "sensor", "light"}, set(icons)
+    assert "door" in icons["binary_sensor"]
+    assert "component.sun." not in str(texts)
+    empty = await source.texts(None, [])
+    assert empty["icons"] == {"entity_component": {}, "entity": {}}, empty["icons"]
+    print("Translated states and icons passed.")
 
 
 async def check_control(hass, grant, call):
@@ -445,6 +476,7 @@ async def run(folder):
 
         grant = service.accounts["gast"]["grants"]["storage:test"]
         await check_control(hass, grant, call)
+        await check_texts(hass, service.source)
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]

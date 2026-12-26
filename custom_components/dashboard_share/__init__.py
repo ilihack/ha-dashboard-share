@@ -22,8 +22,11 @@ from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from . import links
@@ -37,7 +40,7 @@ from .http_api import (
     picture,
     respond,
 )
-from .i18n import load_catalogs, public_catalogs, translate
+from .i18n import language, load_catalogs, public_catalogs, translate
 from .service import Service
 
 _LOGGER = logging.getLogger(__name__)
@@ -162,6 +165,63 @@ class Lovelace:
             "currency": hass.config.currency,
             # History cards ask for these before Home Assistant 2026.12.
             "numeric": sorted(set(SensorDeviceClass) - NON_NUMERIC_DEVICE_CLASSES),
+        }
+
+    async def texts(self, locale, entities):
+        """Name states and pick icons as in Home Assistant, for approved entities only."""
+        registry = er.async_get(self.hass)
+        domains = {eid.split(".")[0] for eid in entities}
+        platforms = {}
+        keys = set()
+        shown = {}
+        for eid in entities:
+            if (entry := registry.async_get(eid)) is None:
+                continue
+            shown[eid] = {}
+            options = entry.options.get("sensor", {})
+            for option in ("suggested_display_precision", "display_precision"):
+                if options.get(option) is not None:
+                    shown[eid]["dp"] = options[option]
+            if entry.translation_key:
+                # Guests need not know which integrations are installed.
+                alias = platforms.setdefault(entry.platform, f"p{len(platforms)}")
+                shown[eid].update(pl=alias, tk=entry.translation_key)
+                keys.add((entry.platform, entry.domain, entry.translation_key))
+
+        async def names(category, integrations):
+            return await async_get_translations(
+                self.hass, language(locale, self.catalogs), category, integrations
+            )
+
+        async def icons(category, integrations):
+            # Without names, Core returns the icons of all integrations.
+            if not integrations:
+                return {}
+            return await async_get_icons(self.hass, category, integrations)
+
+        special = {}
+        for name, text in (await names("entity", platforms)).items():
+            # component.<platform>.entity.<domain>.<translation key>.<what>
+            parts = name.split(".", 5)
+            if len(parts) == 6 and (parts[1], parts[3], parts[4]) in keys:
+                parts[1] = platforms[parts[1]]
+                special[".".join(parts)] = text
+        special_icons = {}
+        found = await icons("entity", platforms)
+        for platform, domain, key in keys:
+            if icon := found.get(platform, {}).get(domain, {}).get(key):
+                target = special_icons.setdefault(platforms[platform], {})
+                target.setdefault(domain, {})[key] = icon
+        return {
+            "entities": shown,
+            "names": {
+                "entity_component": await names("entity_component", domains),
+                "entity": special,
+            },
+            "icons": {
+                "entity_component": await icons("entity_component", domains),
+                "entity": special_icons,
+            },
         }
 
     async def history(self, entities):

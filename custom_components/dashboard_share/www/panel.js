@@ -47,7 +47,7 @@ const panel = {
 const config = {
   latitude:0,longitude:0,elevation:0,location_name:initial.title,
   time_zone:initial.zone,unit_system:initial.units,language:locale,currency:initial.currency,
-  components:["lovelace","frontend",...(initial.history?["history","recorder"]:[]),...new Set(Object.keys(states).map(k=>k.split(".")[0]))],
+  components:["lovelace","frontend",...(initial.history?["history","recorder"]:[]),...new Set(initial.entities.map(k=>k.split(".")[0]))],
   version:initial.version,config_dir:"",whitelist_external_dirs:[],allowlist_external_dirs:[],
   allowlist_external_urls:[],config_source:"storage",safe_mode:false,recovery_mode:false,
   state:"RUNNING",external_url:null,internal_url:null,country:null
@@ -189,13 +189,14 @@ const conn = {
         if (msg.url_path && msg.url_path!==path) return unsupported(msg.type);
         return structuredClone(initial.config);
       case "frontend/get_themes": return initial.themes;
-      case "frontend/get_translations": case "frontend/get_icons": return {resources:{}};
+      case "frontend/get_translations": return {resources:initial.texts.names[msg.category]||{}};
+      case "frontend/get_icons": return {resources:initial.texts.icons[msg.category]||{}};
       case "brands/access_token":return {access_token:"",expires_in:3600};
       case "frontend/get_version": return {version:initial.version};
       case "frontend/get_user_data": return {value:userData};
       case "frontend/get_system_data": return {value:{}};
       case "config/entity_registry/list_for_display":
-        return {entities:Object.keys(states).map(ei=>({ei,pl:ei.split(".")[0],lb:[]})),entity_categories:{}};
+        return {entities:initial.entities.map(ei=>({ei,pl:ei.split(".")[0],lb:[],...initial.texts.entities[ei]})),entity_categories:{}};
       case "config/device_registry/list": case "config/area_registry/list":
       case "config/floor_registry/list": case "config/label_registry/list":
       case "config/entity_registry/list": case "repairs/list_issues":
