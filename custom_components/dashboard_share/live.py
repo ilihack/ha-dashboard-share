@@ -14,7 +14,7 @@ from .http_api import BASE
 LINK_SECONDS = 300
 IDLE_SECONDS = 30
 WAIT_SECONDS = 10
-MAX_STREAMS = 12
+MAX_STREAMS = 24
 ENDED = {"type": "error", "code": "live_view_ended"}
 
 
@@ -68,8 +68,10 @@ class Live:
     def of(self, token):
         return {key: s for key, s in self.streams.items() if s.token == token}
 
-    def open(self, token, board, eid):
-        check(len(self.of(token)) < MAX_STREAMS, "live_limit", 429)
+    def open(self, token, board, eid, tokens):
+        """Start a live view unless the account with these sessions has too many."""
+        mine = sum(stream.token in tokens for stream in self.streams.values())
+        check(mine < MAX_STREAMS, "live_limit", 429)
         session = secrets.token_urlsafe(24)
         self.streams[session] = Stream(token, board, eid)
         self.keep(session)

@@ -10,6 +10,7 @@ from functools import partial
 
 from . import boards, links, native
 from .access import (
+    Budget,
     Denied,
     Sessions,
     check,
@@ -47,6 +48,12 @@ class Service:
         # encoder each, so every account loads eight at a time.
         self.reads = asyncio.Semaphore(2)
         self.pictures = defaultdict(partial(asyncio.Semaphore, 8))
+        # Opening a page takes a burst of requests, a script could send them forever.
+        # Relays wear out and radio networks stall if someone keeps switching. A script
+        # could hold the connection of every live view that it starts.
+        self.requests = Budget(300, 10)
+        self.changes = Budget(20, 0.5)
+        self.starts = Budget(40, 0.2)
         self.running = True
 
     async def hash(self, password, salt=None, trusted=False):
@@ -293,6 +300,7 @@ class Service:
     async def picture(self, eid, query):
         """Return a still picture. The signed link stands in for the session."""
         token, board = self.live.opens(eid, query)
+        self.requests.spend(self.authorized(token)["username"])
         _, allowed = await self.scope(token, board, "camera")
         check(eid in allowed, "forbidden", 403)
         size = {
@@ -333,7 +341,9 @@ class Service:
             offer = native.clean_offer(string(data.get("offer"), 60000))
             if not grant["control"]:
                 offer = native.receive_only(offer)
-            session = self.live.open(token, board, eid)
+            username = self.authorized(token)["username"]
+            self.starts.spend(username)
+            session = self.live.open(token, board, eid, self.sessions.of(username))
             stream = self.live.own(token, session)
             stream.close = self.source.camera_offer(
                 eid, offer, session, stream.events.append
@@ -354,7 +364,7 @@ class Service:
             self.sessions.tokens.pop(token, None)
             self.live.prune(self.sessions.tokens)
             return {}
-        self.authorized(token)
+        self.requests.spend(self.authorized(token)["username"])
         if op == "statistics":
             return await self.statistics(data, token)
         if op in CAMERA:
@@ -462,7 +472,9 @@ class Service:
                     and (state := self.source.state(eid)) is not None,
                     status=403,
                 )
-                await self.source.control(*native.action(state, data))
+                action = native.action(state, data)
+                self.changes.spend(user["username"])
+                await self.source.control(*action)
                 return {}
             if op == "read":
                 items = []
@@ -517,6 +529,7 @@ class Service:
             else:
                 check(False, "forbidden", 403)
             self.authorized(token)
+            self.changes.spend(user["username"])
             if positions is not None:
                 views = list(original["views"])
                 for pos, view in zip(positions, updated["views"], strict=True):

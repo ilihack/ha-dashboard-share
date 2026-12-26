@@ -1,7 +1,8 @@
 import asyncio
 import unittest
+from unittest.mock import patch
 
-from support import PASSWORD, TEMP, account, fixture
+from support import LAMP, PASSWORD, TEMP, account, fixture
 
 from share.access import Denied, network
 
@@ -136,6 +137,61 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         await self.save(active=False)
         self.s.hash = None
         await self.refused()
+
+    async def test_sessions_of_an_account_are_limited(self):
+        key = await self.save(personal=True, permanent=True)
+        other = await self.sign_in("other", key=await self.save("other", personal=True))
+        with patch.object(self.s.sessions, "throttle"):
+            tokens = [await self.sign_in(key=key) for _ in range(22)]
+
+        async def works(token):
+            try:
+                return bool(await self.s.guest({"op": "list"}, token, STRANGER))
+            except Denied:
+                return False
+
+        self.assertEqual(
+            [await works(token) for token in tokens], [False] * 2 + [True] * 20
+        )
+        self.assertTrue(await works(other))
+
+    async def test_floods_end_at_a_limit(self):
+        await self.save()
+        grant = self.s.accounts["gast"]["grants"]["house"]
+        grant["control"] = True
+        token = await self.sign_in()
+        now = 1000.0
+
+        async def call(**data):
+            await self.s.guest({"board": "house", **data}, token, STRANGER)
+
+        async def count(limit, **data):
+            for _ in range(limit):
+                await call(**data)
+            with self.assertRaises(Denied) as error:
+                await call(**data)
+            self.assertEqual(error.exception.status, 429)
+
+        light = {"op": "control", "entity": LAMP, "domain": "light"}
+        with (
+            patch("share.access.time.monotonic", side_effect=lambda: now),
+            patch.object(
+                self.s.sessions, "authorize", return_value=self.s.accounts["gast"]
+            ),
+        ):
+            await count(20, **light, service="toggle")
+            # Reading goes on. Invalid actions do not count against valid ones.
+            await call(op="update")
+            now += 4
+            for _ in range(5):
+                with self.assertRaises(Denied) as error:
+                    await call(**light, service="explode")
+                self.assertEqual(error.exception.status, 403)
+            await count(2, **light, service="toggle")
+            now += 3600
+            await count(300, op="list")
+            now += 1
+            await count(10, op="list")
 
     def test_ipv6_connection_counts_once(self):
         self.assertEqual(network("2001:db8::1"), network("2001:db8::ffff:1"))

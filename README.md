@@ -94,6 +94,8 @@ Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle v
 
 Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang, ein separates Browserprofil ohne angemeldeten HA-Benutzer und individuelle Gastkennwörter. Bereits vorhandene Home-Assistant-Konten behalten ihre eigenen Zugriffsrechte. Die Integration speichert Kennwörter als scrypt-Hash mit individuellem Salt und hält Sitzungstokens im Arbeitsspeicher. Über einen persönlichen Link sind zehn Anmeldeversuche pro Minute möglich. Konten ohne ihn teilen sich sechs Versuche je Adresse (IPv6: je /64-Netz) und 40 insgesamt pro Minute, einschließlich erfolgreicher Anmeldungen.
 
+Je Konto bleiben höchstens 20 Sitzungen offen. Danach endet die älteste. Schaltbefehle und Änderungen sind nach 20 schnellen Aktionen auf eine alle zwei Sekunden begrenzt, Abfragen nach 300 auf zehn pro Sekunde. Zugleich laufen höchstens 24 Live-Ansichten, und nach 40 schnellen Starts beginnt eine neue alle fünf Sekunden.
+
 ## English
 
 **Version 0.5.5** · [Security and open advisories](SECURITY.md#english) · [Adding languages and features](CONTRIBUTING.md#english)
@@ -181,6 +183,8 @@ Home Assistant's time zone applies. Blank dates leave the corresponding boundary
 The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. Refreshing the guest page requires signing in again.
 
 Use HTTPS or a trusted VPN, a dedicated browser profile without a signed-in HA account and individual guest passwords. Existing HA accounts retain their own access. Passwords are hashed with scrypt and a unique salt. Session tokens are kept in memory. A personal link allows ten sign-in attempts per minute. Accounts without one share six attempts per address (IPv6: per /64 network) and 40 overall per minute, including successful attempts.
+
+Each account keeps up to 20 sessions. After that, the oldest one ends. After 20 quick actions, controls and edits are limited to one every two seconds, and after 300 requests to ten per second. Up to 24 live views run at a time, and after 40 quick starts a new one begins every five seconds.
 
 ## Entwicklung / Development
 

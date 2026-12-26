@@ -138,8 +138,26 @@ def window(account, now: datetime):
     return today if start else True
 
 
+class Budget:
+    """Let a guest act in bursts without ever flooding Home Assistant."""
+
+    def __init__(self, burst, per_second):
+        self.burst = burst
+        self.per_second = per_second
+        self.spent = {}
+
+    def spend(self, name):
+        now = time.monotonic()
+        spent, since = self.spent.get(name, (0, now))
+        spent = max(0, spent - (now - since) * self.per_second)
+        check(spent < self.burst, "too_many", 429)
+        self.spent[name] = (spent + 1, now)
+
+
 class Sessions:
     """Process-local tokens only. Apply limits before scheduling expensive work."""
+
+    LIMIT = 20
 
     def __init__(self):
         self.tokens = {}
@@ -175,9 +193,10 @@ class Sessions:
             403,
         )
         stamp = time.monotonic()
-        self.tokens = {
-            k: v for k, v in self.tokens.items() if v[1] is None or v[1] > stamp
-        }
+        # Sessions without a time limit would pile up. Drop the oldest ones.
+        mine = self.of(account["username"])
+        for old in mine[: max(0, len(mine) - self.LIMIT + 1)]:
+            del self.tokens[old]
         token = secrets.token_urlsafe(32)
         self.tokens[token] = (
             account["username"],
@@ -187,6 +206,14 @@ class Sessions:
             allowed,
         )
         return token
+
+    def of(self, name):
+        """Forget sessions that have run out and list those of an account."""
+        now = time.monotonic()
+        self.tokens = {
+            k: v for k, v in self.tokens.items() if v[1] is None or v[1] > now
+        }
+        return [k for k, v in self.tokens.items() if v[0] == name]
 
     def authorize(self, token, accounts, now):
         name, deadline, allowed = self.tokens.get(token, ("", 0, None))

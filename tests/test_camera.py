@@ -1,6 +1,7 @@
 """Pictures and live views stay inside the share and end with the guest session."""
 
 import asyncio
+import time
 import unittest
 from datetime import timedelta
 from types import SimpleNamespace
@@ -327,17 +328,31 @@ class CameraTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await waiting, {})
             self.assertLess(clock() - began, 0.4)
             self.assertEqual([*await self.events(first, second)], [second])
-        for invalid in (None, "text", [1], [first] * 13):
+        for invalid in (None, "text", [1], [first] * 25):
             with self.subTest(invalid=invalid), self.assertRaises(Denied):
                 await self.call("camera_events", sessions=invalid)
 
+    async def refused(self, token=None):
+        with self.assertRaises(Denied) as err:
+            await self.start(token=token)
+        self.assertEqual(err.exception.status, 429)
+
     async def test_number_of_live_views_is_limited(self):
+        # A second sign-in shares the limit of its account. Other guests do not.
+        again = await self.log_in("guest-1")
         for _ in range(12):
             await self.start()
-        with self.assertRaises(Denied) as err:
-            await self.start()
-        self.assertEqual(err.exception.status, 429)
+            await self.start(token=again)
+        await self.refused()
+        await self.refused(again)
         await self.start(token=await self.sign_in(camera=True))
+
+    async def test_live_views_cannot_be_started_all_the_time(self):
+        with patch("share.access.time.monotonic", return_value=time.monotonic()):
+            for _ in range(40):
+                await self.call("camera_close", session=await self.start())
+            await self.refused()
+            self.assertIn(TEMP, (await self.call("update"))["states"])
 
     async def test_talking_requires_control(self):
         offer = "v=0\r\nm=audio 9 X 8\r\na=sendrecv\r\nm=video 9 X 96\r\na=recvonly\r\n"

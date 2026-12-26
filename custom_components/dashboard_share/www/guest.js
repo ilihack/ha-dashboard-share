@@ -69,6 +69,8 @@ async function request(op, body={}) {
     if (seq!==serial) return null;
     if (response.ok) return data;
     if (op==="control" && response.status===403 && data.code==="forbidden") return null;
+    // Home Assistant asks for patience. Keep the page as it is and try again.
+    if (op==="update" && response.status===429) return {config_id:live.config_id};
     if (quiet.includes(op)) return null;
     const message=data.message||t("denied");
     if (!token) notice.textContent=message;
@@ -153,7 +155,7 @@ async function select(key) {
     const result=await request("update");
     if(!result||seq!==serial) return;
     if(result.config_id!==live.config_id) return select(key);
-    notify?.(result.states);
+    if(result.states) notify?.(result.states);
     timer=setTimeout(poll,4000);
   };
   timer=setTimeout(poll,4000);
