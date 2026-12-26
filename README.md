@@ -55,6 +55,8 @@ Die Linkliste ist nur für Administratoren sichtbar. Hinzufügen und Entfernen �
 
 Über **☰** unten rechts wechseln Gäste das Dashboard oder melden sich ab. Unter **Dashboard Share → Bearbeiten** kannst du weitere Dashboards zum Konto hinzufügen. **Sperren** beendet aktive Sitzungen sofort. Zum Entsperren wähle **Bearbeiten → Konto aktiviert → Speichern**. Ist ein persönlicher Link in falsche Hände geraten, wähle **Neuen Link erzeugen**. Der alte funktioniert dann nicht mehr. Bestehende Konten behalten ihre bisherige Anmeldung, bis du unter **Bearbeiten** auf den persönlichen Link umstellst.
 
+Bei jedem Konto siehst du die offenen Sitzungen, die letzte Anmeldung und falsche Kennwörter der letzten 24 Stunden. Ein Neustart von Home Assistant setzt diese Angaben zurück. **Überall abmelden** beendet alle Sitzungen. Nach zehn falschen Kennwörtern benachrichtigt dich Home Assistant. Jede Anmeldung löst das Ereignis `dashboard_share_sign_in` mit dem Benutzernamen in `username` aus, etwa für eine Automation, die dir eine Nachricht schickt.
+
 **Update von 0.1.0**
 
 Die alte Gastansicht entfällt. Alte Freigaben bleiben gesperrt, bis du das Konto unter **Dashboard Share → Bearbeiten** öffnest, die vollständige Freigabe pro Dashboard bestätigst und speicherst. Gastnamen und Reihenfolgen aus der früheren separaten Darstellung werden nicht übernommen.
@@ -144,6 +146,8 @@ For a display-only dashboard, disable details, controls and history. With both d
 Only administrators see the link list. Adding or removing URLs does not change remote access or guest permissions.
 
 Guests can switch dashboards or sign out using **☰** at the bottom right. Use **Dashboard Share → Edit** to add dashboards to an existing account. **Disable** ends active sessions immediately. To restore access, choose **Edit → Account enabled → Save**. If a personal link got into the wrong hands, select **Create new link**. The old one stops working. Existing accounts keep their previous sign-in until you switch them to a personal link under **Edit**.
+
+Each account shows its open sessions, the last sign-in and wrong passwords of the last 24 hours. Restarting Home Assistant resets these figures. **Sign out everywhere** ends all sessions. After ten wrong passwords, Home Assistant notifies you. Every sign-in fires the event `dashboard_share_sign_in` with the account name in `username`, for example for an automation that sends you a message.
 
 **Upgrading from 0.1.0**
 

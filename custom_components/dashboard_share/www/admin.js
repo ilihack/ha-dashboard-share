@@ -25,6 +25,12 @@ function btn(label, fn, cls = "secondary", symbol) {
   if (symbol) el.prepend(icon(symbol));
   return el;
 }
+function randomPassword() {
+  // Signs that are easy to read out and to type on a phone, about 99 bits in total.
+  const signs = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = [...crypto.getRandomValues(new Uint8Array(64))].filter(b=>b<8*signs.length);
+  return bytes.slice(0,20).map((b,i)=>(i && i%5===0 ? "-" : "")+signs[b%signs.length]).join("");
+}
 function tick(label, checked, onChange) {
   const el = node("label", "", "tick");
   const box = document.createElement("input");
@@ -153,6 +159,13 @@ class ShareAdmin extends HTMLElement {
         summary.prepend(icon("view-dashboard-outline"));
         row.append(summary);
       }
+      const latest = user.latest && new Date(user.latest)
+        .toLocaleString(this.locale,{dateStyle:"medium",timeStyle:"short",timeZone:this.zone});
+      const usage = node("p",[t("devices",{count:user.signed_in}),
+        latest ? t("latest_sign_in",{time:latest}) : ""].filter(Boolean).join(" · "),"muted");
+      usage.prepend(icon("devices"));
+      row.append(usage);
+      if (user.failures) row.append(node("p",t("wrong_passwords",{count:user.failures}),"danger"));
       const actions = node("div","","actions");
       const change = async op => {
         if (op === "delete" && !confirm(t("confirm_delete",{username:user.username}))) return;
@@ -173,6 +186,7 @@ class ShareAdmin extends HTMLElement {
         row.append(details);
       }
       actions.append(btn(t("edit"),()=>this.form(user),"secondary","pencil-outline"));
+      if (user.signed_in) actions.append(btn(t("sign_out_all"),()=>change("sign_out"),"secondary","logout"));
       if (user.active) actions.append(btn(t("disable"),()=>change("disable"),"secondary","lock-outline"));
       actions.append(btn(t("delete"),()=>change("delete"),"danger","delete-outline"));
       row.append(actions);
@@ -196,7 +210,7 @@ class ShareAdmin extends HTMLElement {
       seen.add(origin);
       const row=node("div","","guest-url bar");
       const info=node("div","");
-      const title=node("b",names[kind]);
+      const title=node("b",names[kind]+(url.protocol==="http:" ? " · "+t("unencrypted") : ""));
       title.prepend(icon(icons[kind]));
       const link=node("a","");
       link.target="_blank";
@@ -306,6 +320,11 @@ class ShareAdmin extends HTMLElement {
     form.querySelector(".timezone").textContent = t("timezone",{zone:this.zone});
     for (const name of ["username","first","last","start","end"]) fields[name].value = user?.[name] || "";
     fields.username.readOnly = !!user;
+    fields.password.closest(".fields").after(btn(t("create_password"),()=>{
+      fields.password.type = "text";
+      fields.password.value = randomPassword();
+      this.notice.textContent = t("password_created");
+    },"secondary","dice-multiple-outline"));
     fields.password.required = !user;
     if (user) fields.password.placeholder = t("keep_password");
     fields.active.checked = user?.active ?? true;

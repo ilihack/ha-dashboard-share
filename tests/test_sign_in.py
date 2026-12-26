@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from support import LAMP, PASSWORD, TEMP, account, fixture
+from support import LAMP, NOW, PASSWORD, TEMP, account, fixture
 
 from share.access import Denied, network
 
@@ -154,6 +154,46 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
             [await works(token) for token in tokens], [False] * 2 + [True] * 20
         )
         self.assertTrue(await works(other))
+
+    async def test_owner_sees_who_signed_in(self):
+        key = await self.save(personal=True)
+
+        async def overview():
+            users = (await self.s.admin({"op": "list"}))["users"]
+            return [users[0][name] for name in ("signed_in", "latest", "failures")]
+
+        self.assertEqual(await overview(), [0, None, 0])
+        tokens = [await self.sign_in(key=key) for _ in range(2)]
+        self.assertEqual(self.s.source.events, [("sign_in", {"username": "gast"})] * 2)
+        await self.s.guest({"op": "logout"}, tokens[0], STRANGER)
+        self.assertEqual(await overview(), [1, NOW.isoformat(), 0])
+        with patch.object(self.s.sessions, "throttle"):
+            for _ in range(9):
+                await self.refused(key=key, password="wrong password")
+            await self.refused()
+            await self.refused(name="nobody")
+            self.assertFalse(hasattr(self.s.source, "warnings"))
+            for _ in range(2):
+                await self.refused(key=key, password="wrong password")
+        self.assertEqual(self.s.source.warnings, ["gast"])
+        self.assertEqual(await overview(), [1, NOW.isoformat(), 11])
+        self.assertEqual(len(self.s.source.events), 2)
+        version = self.s.accounts["gast"]["version"]
+        request = {"username": "gast", "version": version}
+        await self.s.admin({"op": "sign_out", **request})
+        self.assertEqual((await overview())[0], 0)
+        with self.assertRaises(Denied):
+            await self.s.guest({"op": "list"}, tokens[1], STRANGER)
+        # The account itself stays as it is.
+        self.assertTrue(await self.sign_in(key=key))
+        await self.s.admin({"op": "delete", **request})
+        await self.save(personal=True)
+        self.assertEqual(await overview(), [0, None, 0])
+
+    async def test_right_password_outside_the_window_is_no_guess(self):
+        await self.save(first="2030-01-01")
+        await self.refused()
+        self.assertEqual(self.s.sessions.failures("gast"), 0)
 
     async def test_floods_end_at_a_limit(self):
         await self.save()

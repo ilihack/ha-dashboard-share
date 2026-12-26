@@ -161,6 +161,8 @@ class Sessions:
 
     def __init__(self):
         self.tokens = {}
+        self.latest = {}
+        self.wrong = defaultdict(lambda: deque(maxlen=999))
         self.attempts = defaultdict(deque)
         self.dummy = {"salt": secrets.token_hex(16), "digest": "0" * 64}
 
@@ -187,16 +189,16 @@ class Sessions:
     def issue(self, account, now, digest):
         allowed = window(account, now) if account else None
         expected = account["password"] if account else self.dummy
-        check(
-            hmac.compare_digest(expected["digest"], digest["digest"]) and allowed,
-            "login_failed",
-            403,
-        )
+        correct = hmac.compare_digest(expected["digest"], digest["digest"])
         stamp = time.monotonic()
+        if account and not correct:
+            self.wrong[account["username"]].append(stamp)
+        check(correct and allowed, "login_failed", 403)
         # Sessions without a time limit would pile up. Drop the oldest ones.
         mine = self.of(account["username"])
         for old in mine[: max(0, len(mine) - self.LIMIT + 1)]:
             del self.tokens[old]
+        self.latest[account["username"]] = now.isoformat()
         token = secrets.token_urlsafe(32)
         self.tokens[token] = (
             account["username"],
@@ -214,6 +216,18 @@ class Sessions:
             k: v for k, v in self.tokens.items() if v[1] is None or v[1] > now
         }
         return [k for k, v in self.tokens.items() if v[0] == name]
+
+    def failures(self, name):
+        """Count wrong passwords of the last 24 hours."""
+        since = time.monotonic() - 86400
+        return sum(stamp > since for stamp in self.wrong.get(name, ()))
+
+    def overview(self, name):
+        return {
+            "signed_in": len(self.of(name)),
+            "latest": self.latest.get(name),
+            "failures": self.failures(name),
+        }
 
     def authorize(self, token, accounts, now):
         name, deadline, allowed = self.tokens.get(token, ("", 0, None))

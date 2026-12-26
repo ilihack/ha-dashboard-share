@@ -20,6 +20,9 @@ from homeassistant.components.camera.webrtc import (
 )
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.dashboard import LovelaceStorage
+from homeassistant.components.persistent_notification import (
+    _async_get_or_create_notifications,
+)
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.const import __version__
@@ -333,7 +336,13 @@ async def run(folder):
         )
         key = service.accounts["gast"]["key"]
         credentials = {"username": "gast", "password": password, "key": key}
+        signed_in = []
+        hass.bus.async_listen("dashboard_share_sign_in", signed_in.append)
         await check_routes(hass, credentials)
+        assert signed_in[0].data == {"username": "gast"}, signed_in
+        service.source.warn("gast")
+        notes = _async_get_or_create_notifications(hass)
+        assert "gast" in notes["dashboard_share_gast"]["message"], notes
         login = await service.guest({"op": "login", **credentials}, "", "localhost")
         native = await service.guest(
             {"op": "open", "board": "storage:test"}, login["token"], "localhost"

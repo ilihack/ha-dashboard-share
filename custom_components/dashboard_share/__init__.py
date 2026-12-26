@@ -8,7 +8,7 @@ from pathlib import Path
 
 import hass_frontend
 from aiohttp import ClientError, web
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend, panel_custom, persistent_notification
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.config_entries import ConfigEntry
@@ -337,6 +337,20 @@ class Lovelace:
             return []
         return (data or {}).get(eid, {}).get("forecast", [])
 
+    def fire(self, kind, data):
+        """Let automations react to guests."""
+        self.hass.bus.async_fire(f"{DOMAIN}_{kind}", data)
+
+    def warn(self, username):
+        """Someone keeps guessing the password of an account."""
+        text = partial(translate, self.catalogs, self.hass.config.language, "ui")
+        persistent_notification.async_create(
+            self.hass,
+            text("guessing").replace("{username}", username),
+            "Dashboard Share",
+            f"{DOMAIN}_{username}",
+        )
+
     async def control(self, domain, action, payload):
         await self.hass.services.async_call(domain, action, payload, blocking=True)
 
@@ -502,7 +516,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
         webcomponent_name="dashboard-share-admin",
         sidebar_title="Dashboard Share",
         sidebar_icon="mdi:account-key-outline",
-        module_url=f"{BASE}/admin.js?v=12",
+        module_url=f"{BASE}/admin.js?v=13",
         require_admin=True,
     )
     entry.runtime_data = Service(

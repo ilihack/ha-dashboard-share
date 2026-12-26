@@ -65,13 +65,18 @@ class Service:
         updated = self.accounts.copy()
         if account is None:
             del updated[user]
+            self.sessions.latest.pop(user, None)
+            self.sessions.wrong.pop(user, None)
         else:
             updated[user] = account
         await self.store.async_save(updated)
         self.accounts = updated
         if revoke:
-            self.sessions.revoke(user)
-            self.live.prune(self.sessions.tokens)
+            self.revoke(user)
+
+    def revoke(self, user):
+        self.sessions.revoke(user)
+        self.live.prune(self.sessions.tokens)
 
     async def admin(self, data):
         op = data.get("op")
@@ -99,7 +104,8 @@ class Service:
                     "zone": str(self.now().tzinfo),
                     "users": [
                         {k: v for k, v in a.items() if k != "password"}
-                        for a in self.accounts.values()
+                        | self.sessions.overview(name)
+                        for name, a in self.accounts.items()
                     ],
                 }
             if op == "preview":
@@ -142,12 +148,15 @@ class Service:
                 }
             user = string(data.get("username"))
             existing = self.accounts.get(user)
-            if op in ("delete", "disable", "renew_link"):
+            if op in ("delete", "disable", "renew_link", "sign_out"):
                 check(
                     existing and existing["version"] == data.get("version"),
                     "entry_changed",
                     409,
                 )
+                if op == "sign_out":
+                    self.revoke(user)
+                    return {}
                 change = {
                     "disable": {"active": False},
                     "renew_link": {"key": secrets.token_hex(16)},
@@ -231,8 +240,14 @@ class Service:
         saved = account["password"] if account else self.sessions.dummy
         digest = await self.hash(password, saved["salt"], bool(account and personal))
         check(self.running and found is self.accounts.get(user), "login_failed", 403)
-        token = self.sessions.issue(account, self.now(), digest)
+        try:
+            token = self.sessions.issue(account, self.now(), digest)
+        except Denied:
+            if account and self.sessions.failures(user) == 10:
+                self.source.warn(user)
+            raise
         self.live.prune(self.sessions.tokens)
+        self.source.fire("sign_in", {"username": user})
         return {"token": token}
 
     def authorized(self, token):

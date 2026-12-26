@@ -142,6 +142,12 @@ class Source:
     async def control(self, *args):
         self.called = args
 
+    def fire(self, kind, data):
+        self.events = [*getattr(self, "events", ()), (kind, data)]
+
+    def warn(self, username):
+        self.warnings = [*getattr(self, "warnings", ()), username]
+
     def state(self, eid):
         return self.states.get(eid)
 

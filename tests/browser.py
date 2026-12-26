@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -194,7 +195,13 @@ async def main():
         await expect(page.locator(".timezone")).to_contain_text("Europe/Berlin")
         await expect(page.locator("form h2 ha-icon")).to_have_count(3)
         await page.locator("[name=username]").fill("gast")
-        await page.locator("[name=password]").fill(PASSWORD)
+        password = page.locator("[name=password]")
+        await page.get_by_role("button", name="Kennwort erzeugen").click()
+        await expect(password).to_have_value(
+            re.compile("^[a-z2-9]{5}(-[a-z2-9]{5}){3}$")
+        )
+        await expect(password).to_be_visible()
+        await password.fill(PASSWORD)
         await page.get_by_text("Wohnung", exact=True).click()
         whole = page.get_by_role("checkbox", name="Gesamtes Dashboard", exact=False)
         await expect(whole).not_to_be_checked()
@@ -373,6 +380,8 @@ async def main():
         await frame.get_by_role("tab", name="Second").click()
         await expect(frame.get_by_text("Hello Lovelace 23.5")).to_be_visible()
         await check_cameras(service.source, page, frame)
+        await page.reload()
+        await expect(page.get_by_text("Offene Sitzungen: 1 · Letzte")).to_be_visible()
         assert BASE + "/guest" in guest.url
         await guest.locator("#options").click()
         await expect(guest.get_by_text("Umbenennen")).to_be_visible()
