@@ -150,6 +150,7 @@
     "password_short": "Choose a password with at least 12 characters.",
     "view_changed": "View changed. Please reload.",
     "entity_missing": "Entity unavailable.",
+    "action_failed": "The device did not carry out the command.",
     "no_live_view": "This camera has no live view.",
     "neighbors": "Only adjacent approved cards can be moved.",
     "invalid_entities": "Select up to 500 valid entities per dashboard.",

@@ -1,6 +1,7 @@
 """Run in the official HA image with a disposable, offline test configuration."""
 
 import asyncio
+import gc
 import secrets
 import shutil
 import sys
@@ -8,6 +9,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+import voluptuous as vol
 from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
 from homeassistant.auth.const import GROUP_ID_ADMIN
@@ -192,6 +194,58 @@ async def check_cameras(camera, call):
     print("Camera pictures and live view setup passed.")
 
 
+async def check_control(hass, grant, call):
+    """A failing or slow device neither ends the session nor blocks the guest."""
+    grant["control"] = True
+    finished = asyncio.Event()
+
+    async def act(service_call):
+        state = hass.states.get("switch.test").state
+        match state:
+            case "broken":
+                raise HomeAssistantError("192.0.2.1 is offline")
+            case "buggy":
+                raise KeyError("secret")
+            case "invalid":
+                raise vol.Invalid("unknown value")
+            case "slow" | "late":
+                await asyncio.sleep(0.5)
+        finished.set()
+        if state == "late":
+            raise HomeAssistantError("192.0.2.1 is offline")
+
+    async def toggle():
+        await call("control", entity="switch.test", domain="switch", service="toggle")
+
+    hass.services.async_register("switch", "toggle", act)
+    for state in ("broken", "buggy", "invalid"):
+        hass.states.async_set("switch.test", state)
+        try:
+            await toggle()
+        except Exception as err:
+            assert (err.status, str(err)) == (409, "action_failed"), repr(err)
+        else:
+            raise AssertionError(state)
+    # Whatever a device does after its guest has gone stays without consequences.
+    lost, handler = [], hass.loop.get_exception_handler()
+    hass.loop.set_exception_handler(lambda loop, context: lost.append(context))
+    for state in ("slow", "late"):
+        finished.clear()
+        hass.states.async_set("switch.test", state)
+        waiting = asyncio.create_task(toggle())
+        await asyncio.sleep(0.1)
+        waiting.cancel()
+        await asyncio.wait_for(finished.wait(), 2)
+    await asyncio.sleep(0)
+    gc.collect()
+    hass.loop.set_exception_handler(handler)
+    assert not lost, lost
+    hass.states.async_set("switch.test", "on")
+    await toggle()
+    grant["control"] = False
+    print("Failing and slow devices passed.")
+
+
 async def check_statistics(hass, call):
     """Read last month's consumption like the statistic and statistics-graph cards."""
     this_month = dt_util.start_of_local_day().replace(day=1)
@@ -288,12 +342,14 @@ async def run(folder):
                             {"type": "weather-forecast", "entity": "weather.test"},
                             {"type": "picture-entity", "entity": "camera.test"},
                             {"type": "picture-entity", "entity": "camera.still"},
+                            {"type": "tile", "entity": "switch.test"},
                         ],
                     }
                 ]
             }
         )
         hass.states.async_set("sensor.test", "21")
+        hass.states.async_set("switch.test", "on")
         hass.states.async_set("weather.test", "unavailable")
         camera = TestCamera("test")
         await hass.data[DATA_COMPONENT].async_add_entities([camera, StillCamera()])
@@ -319,6 +375,7 @@ async def run(folder):
                             "weather.test",
                             "camera.test",
                             "camera.still",
+                            "switch.test",
                         ],
                         "edit": "original",
                         "native": True,
@@ -383,6 +440,8 @@ async def run(folder):
                 "localhost",
             )
 
+        grant = service.accounts["gast"]["grants"]["storage:test"]
+        await check_control(hass, grant, call)
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]

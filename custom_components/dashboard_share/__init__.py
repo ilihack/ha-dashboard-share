@@ -1,12 +1,14 @@
 """Home Assistant adapter for Dashboard Share."""
 
 import asyncio
+import logging
 from contextlib import suppress
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
 
 import hass_frontend
+import voluptuous as vol
 from aiohttp import ClientError, web
 from homeassistant.components import frontend, panel_custom, persistent_notification
 from homeassistant.components.http import HomeAssistantView
@@ -33,6 +35,8 @@ from .http_api import (
 )
 from .i18n import load_catalogs, public_catalogs, translate
 from .service import Service
+
+_LOGGER = logging.getLogger(__name__)
 
 type ShareEntry = ConfigEntry[Service]
 
@@ -190,7 +194,6 @@ class Lovelace:
     async def statistics(self, entities, request):
         """Read monthly and yearly values. The caller has approved every entity."""
         check("recorder" in self.hass.config.components, "entity_missing", 404)
-        import voluptuous as vol
         from homeassistant.components.recorder import statistics
         from homeassistant.components.recorder.util import PERIOD_SCHEMA, resolve_period
         from homeassistant.components.recorder.websocket_api import UNIT_SCHEMA
@@ -352,7 +355,23 @@ class Lovelace:
         )
 
     async def control(self, domain, action, payload):
-        await self.hass.services.async_call(domain, action, payload, blocking=True)
+        """Report failures, but let a slow device finish without its guest."""
+
+        async def run():
+            try:
+                await self.hass.services.async_call(
+                    domain, action, payload, blocking=True
+                )
+            except Exception as exc:
+                if not isinstance(exc, (HomeAssistantError, vol.Invalid)):
+                    _LOGGER.exception("%s.%s failed for a guest", domain, action)
+                raise Denied("action_failed", 409) from exc
+
+        task = self.hass.async_create_task(run(), f"{DOMAIN} control")
+        # Nobody may be left to hear about a failure.
+        task.add_done_callback(lambda task: task.cancelled() or task.exception())
+        for finished in (await asyncio.wait([task], timeout=10))[0]:
+            finished.result()
 
     def sources(self):
         result = {}

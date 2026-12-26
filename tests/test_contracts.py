@@ -107,8 +107,17 @@ class JsonContracts(unittest.TestCase):
             json.loads(encode_response(data)),
             {"date": "2026-12-16", "attributes": {"name": "Küche"}, "modes": ["off"]},
         )
-        with self.assertRaises(ValueError):
-            encode_response({"invalid": float("inf")})
+        # Like Home Assistant, send null for numbers and text for names JSON lacks.
+        odd = {"a": MappingProxyType({"b": [float("inf"), 1.5]}), "c": float("nan")}
+        odd["d"] = {date(2026, 12, 25): {float("nan")}, 1: True}
+        self.assertEqual(
+            json.loads(encode_response(odd)),
+            {
+                "a": {"b": [None, 1.5]},
+                "c": None,
+                "d": {"2026-12-25": [None], "1": True},
+            },
+        )
 
 
 class HttpContracts(unittest.IsolatedAsyncioTestCase):

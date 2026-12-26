@@ -150,6 +150,7 @@
     "password_short": "Kennwort mit mindestens 12 Zeichen wählen.",
     "view_changed": "Ansicht wurde geändert. Bitte neu laden.",
     "entity_missing": "Entität nicht verfügbar.",
+    "action_failed": "Das Gerät hat den Befehl nicht ausgeführt.",
     "no_live_view": "Diese Kamera hat keine Live-Ansicht.",
     "neighbors": "Nur benachbarte freigegebene Karten lassen sich tauschen.",
     "invalid_entities": "Je Dashboard 0–500 gültige Entitäten auswählen.",

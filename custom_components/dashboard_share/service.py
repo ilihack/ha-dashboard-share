@@ -2,7 +2,6 @@
 
 import asyncio
 import hmac
-import json
 import re
 import secrets
 from collections import defaultdict
@@ -44,10 +43,12 @@ class Service:
         self.lock = asyncio.Lock()
         # One password check at a time. Strangers wait in a queue of their own.
         self.hashing = {trusted: asyncio.Lock() for trusted in (False, True)}
-        # Statistics use two of Core's four database threads. Pictures can start an
-        # encoder each, so every account loads eight at a time.
+        # History and statistics use two of Core's four database threads. Pictures can
+        # start an encoder each and forecasts wait for the internet, so every account
+        # loads eight at a time. For the database, it stands in line twice at most.
         self.reads = asyncio.Semaphore(2)
-        self.pictures = defaultdict(partial(asyncio.Semaphore, 8))
+        self.turns = defaultdict(partial(asyncio.Semaphore, 2))
+        self.loads = defaultdict(partial(asyncio.Semaphore, 8))
         # Opening a page takes a burst of requests, a script could send them forever.
         # Relays wear out and radio networks stall if someone keeps switching. A script
         # could hold the connection of every live view that it starts.
@@ -258,13 +259,13 @@ class Service:
             self.live.prune(self.sessions.tokens)
             raise
 
-    async def scope(self, token, board, right):
+    async def scope(self, token, board, right=None):
         """Recheck session, dashboard and right. Return what the guest may name."""
         async with self.lock:
             grant = self.authorized(token)["grants"].get(string(board), {})
             check(
                 grant.get("native") is True
-                and grant.get(right) is True
+                and (right is None or grant.get(right) is True)
                 and board in self.source.catalog(),
                 "forbidden",
                 403,
@@ -299,18 +300,58 @@ class Service:
         self.authorized(token)
         return task.result()
 
+    async def recorded(self, token, read):
+        """Read the database. Every guest gets a turn, even if one asks for a lot."""
+        async with self.turns[self.authorized(token)["username"]]:
+            return await self.slow(self.reads, token, read)
+
     async def statistics(self, data, token):
-        _, allowed = await self.scope(token, data.get("board"), "statistics")
+        requested = await self.requested(data, token, "statistics", 4)
+        read = partial(self.source.statistics, requested, data)
+        return {"result": await self.recorded(token, read)}
+
+    async def history(self, data, token):
+        requested = await self.requested(data, token, "history", 16)
+        read = partial(self.source.history, requested)
+        return {"states": await self.recorded(token, read)}
+
+    async def requested(self, data, token, right, limit):
+        _, allowed = await self.scope(token, data.get("board"), right)
         requested = data.get("entities")
         check(
             isinstance(requested, list)
-            and 1 <= len(requested) <= 4
+            and 1 <= len(requested) <= limit
             and all(isinstance(eid, str) and eid in allowed for eid in requested),
             "forbidden",
             403,
         )
-        read = partial(self.source.statistics, requested, data)
-        return {"result": await self.slow(self.reads, token, read)}
+        return requested
+
+    async def forecast(self, data, token):
+        _, allowed = await self.scope(token, data.get("board"))
+        eid = string(data.get("entity"), 256)
+        kind = data.get("kind")
+        check(
+            eid.startswith("weather.")
+            and eid in allowed
+            and kind in ("hourly", "daily", "twice_daily"),
+            "forbidden",
+            403,
+        )
+        slots = self.loads[self.authorized(token)["username"]]
+        read = partial(self.source.forecast, eid, kind)
+        return {"type": kind, "forecast": await self.slow(slots, token, read)}
+
+    async def control(self, data, token):
+        """Act on one approved entity. A slow device holds up nobody else."""
+        _, allowed = await self.scope(token, data.get("board"), "control")
+        eid = string(data.get("entity"), 256)
+        state = self.source.state(eid) if eid in allowed else None
+        check(state is not None, "forbidden", 403)
+        action = native.action(state, data)
+        self.changes.spend(self.authorized(token)["username"])
+        await self.source.control(*action)
+        return {}
 
     async def picture(self, eid, query):
         """Return a still picture. The signed link stands in for the session."""
@@ -323,7 +364,7 @@ class Service:
             for key in ("width", "height")
             if re.fullmatch("[1-9][0-9]{0,2}|[1-3][0-9]{3}", query.get(key, ""))
         }
-        slots = self.pictures[self.authorized(token)["username"]]
+        slots = self.loads[self.authorized(token)["username"]]
         return await self.slow(slots, token, partial(self.source.picture, eid, **size))
 
     async def camera(self, op, data, token):
@@ -380,8 +421,8 @@ class Service:
             self.live.prune(self.sessions.tokens)
             return {}
         self.requests.spend(self.authorized(token)["username"])
-        if op == "statistics":
-            return await self.statistics(data, token)
+        if op in ("statistics", "history", "forecast", "control"):
+            return await getattr(self, op)(data, token)
         if op in CAMERA:
             return await self.camera(op, data, token)
         async with self.lock:
@@ -401,12 +442,10 @@ class Service:
             mode = grant["edit"]
             if op == "detail":
                 check(grant["details"], status=403)
-            elif op == "control":
-                check(grant.get("control") is True, status=403)
             elif op in ("rename", "move"):
                 check(mode == "original" and catalog[key]["storage"], status=403)
             else:
-                check(op in ("read", "open", "update", "history", "forecast"))
+                check(op in ("read", "open", "update"))
             original = await self.source.load(key)
             config, positions = boards.scoped(original, grant)
             visible = boards.guest_cards(config, grant.get("fp2") is True)
@@ -414,9 +453,7 @@ class Service:
             self.authorized(token)
             ids = grant["entities"]
             revision = hmac.digest(
-                self.revision_key,
-                json.dumps([key, grant, config], default=str).encode(),
-                "sha256",
+                self.revision_key, repr([key, grant, config]).encode(), "sha256"
             ).hex()
             if op in ("open", "update"):
                 metadata = await self.source.native(key) if op == "open" else {}
@@ -451,46 +488,6 @@ class Service:
                     "camera": grant.get("camera") is True,
                     "revision": revision,
                 }
-            if op == "history":
-                requested = data.get("entities")
-                check(
-                    grant["history"]
-                    and isinstance(requested, list)
-                    and 1 <= len(requested) <= 16
-                    and all(
-                        isinstance(eid, str) and eid in ids and eid in refs
-                        for eid in requested
-                    ),
-                    status=403,
-                )
-                result = await self.source.history(requested)
-                self.authorized(token)
-                return {"states": result}
-            if op == "forecast":
-                eid = string(data.get("entity"), 256)
-                kind = data.get("kind")
-                check(
-                    eid.startswith("weather.")
-                    and eid in ids
-                    and eid in refs
-                    and kind in ("hourly", "daily", "twice_daily"),
-                    status=403,
-                )
-                result = await self.source.forecast(eid, kind)
-                self.authorized(token)
-                return {"type": kind, "forecast": result}
-            if op == "control":
-                eid = string(data.get("entity"), 256)
-                check(
-                    eid in ids
-                    and eid in refs
-                    and (state := self.source.state(eid)) is not None,
-                    status=403,
-                )
-                action = native.action(state, data)
-                self.changes.spend(user["username"])
-                await self.source.control(*action)
-                return {}
             if op == "read":
                 items = []
                 indices = {eid: i for i, eid in enumerate(ids)}

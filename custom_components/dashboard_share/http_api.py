@@ -4,6 +4,8 @@ import asyncio
 import json
 from collections.abc import Mapping
 from datetime import date, time
+from functools import partial
+from math import isfinite
 from pathlib import Path
 
 from aiohttp import web
@@ -36,14 +38,33 @@ class ShareEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+def plain(value):
+    """Replace what JSON does not know like Home Assistant: null for NaN, text for dates."""
+    if isinstance(value, float):
+        return value if isfinite(value) else None
+    if isinstance(value, Mapping):
+        return {
+            str(key) if isinstance(key, date) else key: plain(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [plain(item) for item in value]
+    return value
+
+
 def encode_response(data):
-    return json.dumps(
-        data,
+    encode = partial(
+        json.dumps,
         cls=ShareEncoder,
         ensure_ascii=True,
         allow_nan=False,
         separators=(",", ":"),
     )
+    try:
+        return encode(data)
+    except (TypeError, ValueError):
+        # One device with an odd value must not take a whole dashboard away.
+        return encode(plain(data))
 
 
 def reject_constant(_value):

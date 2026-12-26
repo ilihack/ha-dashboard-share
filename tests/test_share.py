@@ -467,6 +467,75 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         # Reads that were still waiting never reach the database.
         self.assertEqual(started, 2)
 
+    async def test_every_guest_gets_a_turn_at_the_database(self):
+        tokens = []
+        for name in ("gast", "other"):
+            await self.s.admin(account(username=name))
+            self.s.accounts[name]["grants"]["house"]["history"] = True
+            data = {"op": "login", "username": name, "password": PASSWORD}
+            tokens.append((await self.s.guest(data, "", name))["token"])
+        started = []
+
+        async def slow(entities):
+            started.append(entities)
+            await asyncio.sleep(0.02)
+            return {}
+
+        self.s.source.history = slow
+
+        def read(token):
+            request = {"op": "history", "board": "house", "entities": [TEMP]}
+            return asyncio.create_task(self.s.guest(request, token, "127.0.0.1"))
+
+        many = [read(tokens[0]) for _ in range(20)]
+        await asyncio.sleep(0.01)
+        self.assertEqual(len(started), 2)
+        await read(tokens[1])
+        self.assertLess(len(started), 8)
+        await asyncio.gather(*many)
+        self.assertEqual(len(started), 21)
+
+    async def test_slow_devices_keep_other_guests_responsive(self):
+        await self.setup_guest()
+        source = self.s.source
+        source.states["weather.home"] = source.states[TEMP]
+        source.config["views"][0]["sections"][0]["cards"].append(
+            {"type": "weather-forecast", "entity": "weather.home"}
+        )
+        grant = self.s.accounts["gast"]["grants"]["house"]
+        grant.update(control=True, history=True)
+        grant["entities"].append("weather.home")
+        started, finish = [], asyncio.Event()
+
+        async def slow(*args):
+            started.append(args)
+            await finish.wait()
+            return {}
+
+        source.control = source.history = source.forecast = slow
+        light = {"entity": LAMP, "domain": "light", "service": "toggle"}
+        waiting = [
+            asyncio.create_task(call)
+            for call in (
+                self.call("control", **light),
+                self.call("history", entities=[TEMP]),
+                self.call("forecast", entity="weather.home", kind="daily"),
+            )
+        ]
+        async with asyncio.timeout(2):
+            while len(started) < 3:
+                await asyncio.sleep(0.01)
+            self.assertIn(TEMP, (await self.call("update"))["states"])
+        finish.set()
+        control, history, forecast = await asyncio.gather(*waiting)
+        self.assertEqual((control, history), ({}, {"states": {}}))
+        self.assertEqual(forecast, {"type": "daily", "forecast": {}})
+        for invalid in ({"entity": TEMP}, {"entity": LAMP}, {"kind": "yearly"}):
+            with self.assertRaises(Denied):
+                await self.call(
+                    "forecast", **{"entity": "weather.home", "kind": "daily", **invalid}
+                )
+
     async def test_constrained_control(self):
         await self.setup_guest()
         self.s.accounts["gast"]["grants"]["house"]["control"] = True
