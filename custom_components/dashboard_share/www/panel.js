@@ -270,10 +270,13 @@ const conn = {
         }
         let id = target.entity_id ?? args.entity_id;
         if (Array.isArray(id) && id.length===1) id = id[0];
-        if (Object.keys(target).some(k=>k!=="entity_id") || !Object.hasOwn(states,id) || !initial.control) {
+        if (Object.keys(target).some(k=>k!=="entity_id") || !Object.hasOwn(states,id) || !initial.controls.includes(id)) {
           return;
         }
         delete args.entity_id;
+        // Text fields of number helpers send what was typed.
+        if (typeof args.value==="string" && args.value.trim() && isFinite(args.value) &&
+          /^(input_)?number$/.test(msg.domain)) args.value = Number(args.value);
         await service({domain:msg.domain,service:msg.service,entity:id,data:args});
         return {context:{id:"guest"},response:null};
       }

@@ -34,6 +34,7 @@ from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from webrtc_models import RTCIceCandidateInit
 
@@ -325,6 +326,36 @@ async def check_control(hass, grant, call):
     print("Failing and slow devices passed.")
 
 
+async def check_control_names(hass):
+    """Core must know every action and every value that guests may send."""
+    native = sys.modules["custom_components.dashboard_share.native"]
+    samples = {
+        **dict.fromkeys(("brightness", "brightness_pct", "percentage", "position"), 50),
+        **dict.fromkeys(("tilt_position", "humidity", "value", "temperature"), 50),
+        **dict.fromkeys(("target_temp_low", "target_temp_high"), 50),
+        **dict.fromkeys(("is_volume_muted", "oscillating"), True),
+        **{"color_temp_kelvin": 3000, "rgb_color": [1, 2, 3], "hs_color": [1, 2]},
+        **{"volume_level": 0.5, "direction": "forward", "hvac_mode": "heat"},
+        **{"date": "2026-12-26", "time": "07:30", "code": "1234"},
+        "datetime": "2026-12-26T07:30:00.000Z",
+    }
+    for domain, services in native.CONTROLS.items():
+        assert await async_setup_component(hass, domain, {domain: {}}), domain
+        known = hass.services.async_services_for_domain(domain)
+        for service, names in services.items():
+            assert service in known, (domain, service)
+            for name in names:
+                values = {name: samples.get(name, "auto")}
+                if service == "set_temperature" and name.startswith("target"):
+                    values = {"target_temp_low": 10, "target_temp_high": 20}
+                elif (domain, service, name) == ("climate", service, "hvac_mode"):
+                    values["temperature"] = 20
+                    if service == "set_hvac_mode":
+                        del values["temperature"]
+                known[service].schema({"entity_id": domain + ".x", **values})
+    print("Names of controls passed.")
+
+
 async def check_statistics(hass, call):
     """Read last month's consumption like the statistic and statistics-graph cards."""
     this_month = dt_util.start_of_local_day().replace(day=1)
@@ -523,6 +554,7 @@ async def run(folder):
 
         grant = service.accounts["gast"]["grants"]["storage:test"]
         await check_control(hass, grant, call)
+        await check_control_names(hass)
         await check_texts(hass, service.source)
         await check_templates(service.source)
         calendar = TestCalendar()

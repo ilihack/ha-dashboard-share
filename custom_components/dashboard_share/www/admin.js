@@ -365,7 +365,12 @@ class ShareAdmin extends HTMLElement {
         const ids = new Set((old?.entities || []).filter(id=>available.has(id)));
         const attributes=Object.fromEntries(data.items.map(item=>[item.entity,
           new Set((old?.attributes?.[item.entity]||[]).filter(key=>item.attributes.includes(key)))]));
-        const grant = {fp2:!!old?.fp2 && data.fp2,tabs:old && !old.tabs ? null : tabs,attributes,edit:old?.edit==="original"?"original":"none",native:!!old?.native,history:!!old?.history,statistics:!!old?.statistics,camera:!!old?.camera,templates:!!old?.templates,calendar:!!old?.calendar,control:!!old?.control,details:old?.details || false,ids,actions:new Set(old?.actions)};
+        const grant = {fp2:!!old?.fp2 && data.fp2,tabs:old && !old.tabs ? null : tabs,attributes,edit:old?.edit==="original"?"original":"none",native:!!old?.native,history:!!old?.history,statistics:!!old?.statistics,camera:!!old?.camera,templates:!!old?.templates,calendar:!!old?.calendar,control:!!old?.control,details:old?.details || false,ids,actions:new Set(old?.actions),
+          controls:new Map(old?.controls ? data.items.map(item=>[item.entity,old.controls.includes(item.entity)]) : [])};
+        // Switches and lights are part of this right from the start, a lock is not.
+        grant.controllable = item => ids.has(item.entity) && !!item.control;
+        grant.controlled = item => grant.controls.get(item.entity) ?? item.control==="basic";
+        grant.items = data.items;
         grants.set(key,grant);
         const access = node("label",t("edit_right"));
         const mode = document.createElement("select");
@@ -426,8 +431,16 @@ class ShareAdmin extends HTMLElement {
           tick(t("allow_camera"),grant.camera,v=>grant.camera=v),
           tick(t("allow_calendar"),grant.calendar,v=>grant.calendar=v),
           tick(t("allow_templates"),grant.templates,v=>grant.templates=v),
-          tick(t("allow_controls"),grant.control,v=>grant.control=v),
-          tick(t("allow_details"),grant.details,v=>grant.details=v));
+          tick(t("allow_details"),grant.details,v=>grant.details=v),
+          tick(t("allow_controls"),grant.control,v=>{grant.control=v;renderControls()}));
+        const controls = node("div","","control-list");
+        rights.append(controls);
+        function renderControls() {
+          const items = data.items.filter(grant.controllable);
+          controls.hidden = !grant.control;
+          controls.replaceChildren(node("p",t(items.length ? "controls_help" : "controls_none"),"muted"),
+            ...items.map(item=>tick(item.name+" ("+item.entity+")",grant.controlled(item),on=>grant.controls.set(item.entity,on))));
+        }
         if (old && old.entities.length!==ids.size) choices.append(node("p",t("missing_entities")));
         const counter = node("b","");
         const warning = node("p",t("no_live"),"muted");
@@ -440,6 +453,7 @@ class ShareAdmin extends HTMLElement {
         const update = () => {
           counter.textContent = t("selected",{count:ids.size,total:available.size});
           warning.hidden = !!ids.size;
+          renderControls();
           toggleAll.textContent = ids.size === available.size ? t("clear_all") : t("select_all");
         };
         const buttons = node("div","");
@@ -524,7 +538,7 @@ class ShareAdmin extends HTMLElement {
       }
       const body = {op:"save",version:user?.version, ...Object.fromEntries(new FormData(form)),
         minutes:Number(fields.minutes.value)||60,permanent:fields.permanent.checked,active:fields.active.checked,personal:fields.personal.checked,remember:fields.remember.checked,days:[...selected].sort(),
-        grants:Object.fromEntries([...grants].map(([key,g])=>[key,{...(g.tabs?{tabs:[...g.tabs]}:{whole:true}),native:g.native,fp2:!!g.fp2,history:g.history,statistics:g.statistics,camera:g.camera,templates:g.templates,calendar:g.calendar,control:g.control,details:g.details,edit:g.edit,actions:[...g.actions],attributes:Object.fromEntries([...g.ids].filter(id=>g.attributes[id].size).map(id=>[id,[...g.attributes[id]]])),entities:[...g.ids]}]))};
+        grants:Object.fromEntries([...grants].map(([key,g])=>[key,{...(g.tabs?{tabs:[...g.tabs]}:{whole:true}),native:g.native,fp2:!!g.fp2,history:g.history,statistics:g.statistics,camera:g.camera,templates:g.templates,calendar:g.calendar,control:g.control,controls:g.items.filter(item=>g.controllable(item)&&g.controlled(item)).map(item=>item.entity),details:g.details,edit:g.edit,actions:[...g.actions],attributes:Object.fromEntries([...g.ids].filter(id=>g.attributes[id].size).map(id=>[id,[...g.attributes[id]]])),entities:[...g.ids]}]))};
       const submit = form.querySelector("[type=submit]");
       submit.disabled = true;
       if (await this.api(body)) await this.list(!body.active ? t("inactive") : user ? t("saved") : t("created"),

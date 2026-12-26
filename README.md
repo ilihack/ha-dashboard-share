@@ -65,7 +65,7 @@ Die alte Gastansicht entfällt. Alte Freigaben bleiben gesperrt, bis du das Kont
 
 **Zurück zu einer älteren Version**
 
-Version 0.5.5 und ältere kennen keine persönlichen Links. Dort genügen wieder Name und Kennwort. Sperre betroffene Konten, bevor du zurückgehst.
+Version 0.5.5 und ältere kennen weder persönliche Links noch die Auswahl einzelner Geräte. Dort genügen wieder Name und Kennwort, und **Steuerung** umfasst alle freigegebenen Lichter, Schalter, Ventilatoren und Helfer. Sperre betroffene Konten, bevor du zurückgehst.
 
 Bei unbekannter Sprache oder fehlenden Texten verwendet Dashboard Share Englisch. Regionale Varianten wie `de-AT` verwenden die Basissprache, sofern es keinen eigenen Katalog gibt. Ohne Linkvorgabe verwendet die Gastanmeldung die Browsersprache. Mit `?lang=de` oder `?lang=en` kannst du die Sprache vorbelegen. Zustände, Symbole und Nachkommastellen zeigt die Gastansicht wie Home Assistant.
 
@@ -84,7 +84,7 @@ Dashboard Share stellt ausgewählte Lovelace-Dashboards über eigene Gastkonten 
 | Kalender | Termine ausgewählter Kalender für die Kalenderkarte, höchstens 62 Tage je Abfrage. Beschreibung und Ort erscheinen nur, wenn auch **Details** erlaubt sind. |
 | Textvorlagen | Home Assistant rechnet die Vorlagen (`{{ … }}` und `{% … %}`) der freigegebenen Karten aus. Das Ergebnis kann auch Werte nicht ausgewählter Entitäten zeigen. Eigene Ausdrücke kann der Gast nicht senden. Ohne dieses Recht funktionieren nur einfache Abfragen freigegebener Entitäten. |
 | Tasten | Einzelne Aktionen aus Karten, etwa eine Taste zum Öffnen der Haustür (`perform-action`). Home Assistant führt sie genau so aus, wie sie im Dashboard stehen. Andere Werte oder Ziele kann der Gast nicht senden. Eine geänderte Aktion bleibt gesperrt, bis du sie neu freigibst. Unabhängig von der Steuerung. |
-| Steuerung | Erlaubt das Schalten von Licht, Steckdosen, Ventilatoren und booleschen Helfern sowie ausgewählte Lichtparameter, Zahlen- und Auswahlhelfer. Aktionen zielen jeweils auf eine freigegebene Entität. |
+| Steuerung | Bedienen einzeln ausgewählter Geräte: Licht, Schalter, Ventilatoren und Helfer, auf Wunsch auch Heizung, Rollläden, Schlösser, Taster, Szenen, Skripte, Wiedergabe und weitere. Jede Aktion zielt auf eine freigegebene Entität, und jeder Wert muss in den Grenzen des Geräts liegen. Freigaben aus früheren Versionen behalten ihren Umfang, bis du sie neu speicherst. |
 | Original bearbeiten | Bei Storage-Dashboards dürfen Gäste ausgewählte ✎-Karten umbenennen und direkt benachbarte freigegebene Karten in derselben Liste tauschen. Das betrifft alle Benutzer. Unterstützt werden eindeutige Karten der Typen `tile`, `entity`, `button`, `gauge`, `sensor` und `light`. |
 
 Sichere vor Schreibfreigaben die Originalkonfiguration. Zum Zurücksetzen die Karten zurücktauschen und den bisherigen Namen im Karteneditor wiederherstellen. Sperren oder Löschen eines Kontos macht Änderungen am Original nicht rückgängig.
@@ -164,7 +164,7 @@ The separate guest layout has been retired. Existing shares remain blocked until
 
 **Going back to an older version**
 
-Version 0.5.5 and older do not know personal links. There, name and password are enough again. Disable affected accounts before you go back.
+Version 0.5.5 and older know neither personal links nor the choice of single devices. There, name and password are enough again, and **Controls** covers all approved lights, switches, fans and helpers. Disable affected accounts before you go back.
 
 Dashboard Share falls back to English for unknown languages and missing messages. Regional variants such as `de-AT` use the base language if no exact catalog exists. Guest sign-in uses the browser language unless the link specifies a language. Append `?lang=en` or `?lang=de` to preselect a language. States, icons and decimal places appear as in Home Assistant.
 
@@ -183,7 +183,7 @@ Dashboard Share provides separate guest accounts for selected Lovelace dashboard
 | Calendars | Events of selected calendars for the calendar card, up to 62 days per request. Description and location appear only if **Details** are allowed as well. |
 | Templates | Home Assistant evaluates the templates (`{{ … }}` and `{% … %}`) of shared cards. The result can also show values of entities that are not selected. Guests cannot send expressions of their own. Without this right, only simple reads of approved entities work. |
 | Buttons | Individual actions of cards, such as a button that opens the front door (`perform-action`). Home Assistant performs them exactly as saved on the dashboard. Guests cannot send other values or targets. A changed action stays blocked until you approve it again. Independent of controls. |
-| Controls | Switch lights, switches, fans and boolean helpers, adjust selected light parameters, number and select helpers. Actions target a single approved entity. |
+| Controls | Control individually selected devices: lights, switches, fans and helpers, and if you choose so heating, covers, locks, buttons, scenes, scripts, media players and more. Every action targets one approved entity, and every value has to be within the limits of the device. Shares from earlier versions keep their scope until you save them again. |
 | Edit original | On storage dashboards, guests may rename selected ✎ cards and swap adjacent approved cards in the same list. This affects everyone. Supported unique card types are `tile`, `entity`, `button`, `gauge`, `sensor` and `light`. |
 
 Back up the original before enabling write access. To undo edits, swap cards back and restore their previous names in the card editor. Disabling or deleting an account leaves previous edits in place.

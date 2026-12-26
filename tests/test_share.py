@@ -731,6 +731,68 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await self.call("control", entity=HIDDEN, domain="light", service="turn_on")
 
+    async def test_single_devices_can_be_controlled(self):
+        source = self.s.source
+        source.states["lock.door"] = SimpleNamespace(
+            **{**vars(source.states[LAMP]), "entity_id": "lock.door"}
+        )
+        source.states["lock.door"].attributes = {"code_format": "number", "x": 1}
+        source.config["views"][0]["cards"] = [{"type": "tile", "entity": "lock.door"}]
+        preview = await self.s.admin({"op": "preview", "board": "house"})
+        kinds = {item["entity"]: item["control"] for item in preview["items"]}
+        self.assertEqual(kinds.pop(HIDDEN), None)
+        self.assertEqual(kinds, {TEMP: None, LAMP: "basic", "lock.door": "more"})
+        data = account()
+        grant = data["grants"]["house"]
+        grant["entities"].append("lock.door")
+        for invalid in ([HIDDEN], [None], "lock.door", {}):
+            with self.subTest(invalid=invalid), self.assertRaises(Denied):
+                grant["controls"] = invalid
+                await self.s.admin(data)
+        grant["controls"] = ["lock.door", TEMP]
+        await self.setup_guest(grants=data["grants"])
+        stored = self.s.accounts["gast"]["grants"]["house"]
+
+        async def controls(entity, service, **values):
+            request = {"domain": entity.split(".")[0], "service": service}
+            try:
+                await self.call("control", entity=entity, data=values, **request)
+            except Denied as error:
+                return error.status
+            self.assertEqual(source.called[2], {"entity_id": entity, **values})
+            return 200
+
+        self.assertEqual((await self.call("open"))["controls"], [])
+        self.assertEqual(await controls("lock.door", "unlock"), 403)
+        stored["control"] = True
+        result = await self.call("open")
+        self.assertEqual(result["controls"], ["lock.door"])
+        lock = source.states.pop("lock.door")
+        self.assertEqual((await self.call("open"))["controls"], ["lock.door"])
+        self.assertEqual(await controls("lock.door", "unlock"), 403)
+        source.states["lock.door"] = lock
+        # A device that may be controlled also tells what its controls need.
+        self.assertEqual(result["states"]["lock.door"]["a"], {"code_format": "number"})
+        self.assertEqual(await controls("lock.door", "unlock", code="1234"), 200)
+        self.assertEqual(await controls("lock.door", "unlock", code="1 or 1"), 400)
+        self.assertEqual(await controls(LAMP, "toggle"), 403)
+        self.assertEqual(await controls(TEMP, "turn_on"), 403)
+        self.assertEqual(await controls(HIDDEN, "turn_on"), 403)
+        # Shares from before this choice neither lose nor gain anything.
+        for old in (
+            lambda: stored.update(controls=None),
+            lambda: stored.pop("controls"),
+        ):
+            old()
+            source.states[LAMP].attributes["direction"] = "forward"
+            result = await self.call("open")
+            self.assertEqual(result["controls"], [LAMP])
+            self.assertNotIn("direction", result["states"][LAMP]["a"])
+            self.assertEqual(result["states"]["lock.door"]["a"], {})
+            self.assertEqual(await controls(LAMP, "toggle"), 200)
+            self.assertEqual(await controls(LAMP, "turn_on", rgb_color=[1, 2, 3]), 400)
+            self.assertEqual(await controls("lock.door", "unlock"), 403)
+
     async def test_approved_actions_run_exactly_as_saved(self):
         door = {
             "type": "button",

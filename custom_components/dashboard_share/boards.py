@@ -402,6 +402,13 @@ def validate_grant(request, refs, storage, offered=()):
         and len(set(chosen)) == len(chosen),
         "invalid_actions",
     )
+    controls = request.get("controls")
+    check(
+        controls is None
+        or isinstance(controls, list)
+        and all(isinstance(eid, str) and eid in ids for eid in controls),
+        "invalid_entities",
+    )
     mode = request.get("edit")
     check(mode in ("none", "original") and type(request.get("details")) is bool)
     if mode == "original":
@@ -432,6 +439,7 @@ def validate_grant(request, refs, storage, offered=()):
         "native": True,
         "fp2": request.get("fp2", False),
         "control": request.get("control", False),
+        "controls": controls,
         "history": request.get("history", False),
         "statistics": request.get("statistics", False),
         "camera": request.get("camera", False),

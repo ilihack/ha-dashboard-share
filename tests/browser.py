@@ -89,6 +89,12 @@ async def check_cameras(source, page, guest, frame):
         "naturalWidth", 256
     )
     await expect(frame.locator("hui-calendar-card")).to_contain_text("Müll")
+    blind = frame.locator("hui-tile-card").filter(has_text="Jalousie")
+    await blind.locator("ha-control-button").first.click()
+    async with asyncio.timeout(5):
+        while source.called[0] != "cover":
+            await asyncio.sleep(0.05)
+    assert source.called[1:] == ("open_cover", {"entity_id": "cover.blind"})
     video = frame.locator("ha-web-rtc-player video")
     await expect(video).to_have_js_property("videoWidth", 320, timeout=15000)
     assert len(running) == 1, running
@@ -363,6 +369,11 @@ async def main():
                 {"type": "history-graph", "entities": ["sensor.heating"]},
                 {"type": "tile", "entity": "binary_sensor.door"},
                 {
+                    "type": "tile",
+                    "entity": "cover.blind",
+                    "features": [{"type": "cover-open-close"}],
+                },
+                {
                     "type": "calendar",
                     "initial_view": "listWeek",
                     "entities": ["calendar.waste"],
@@ -375,6 +386,7 @@ async def main():
         ("sensor.heating", "Heizung", 0),
         ("binary_sensor.door", "Kellertür", 0),
         ("calendar.waste", "Müllabfuhr", 0),
+        ("cover.blind", "Jalousie", 3),
     ):
         service.source.states[eid] = SimpleNamespace(
             entity_id=eid,
@@ -452,7 +464,12 @@ async def main():
         await expect(page.get_by_text("Auswahl aufheben")).to_be_visible()
         await page.get_by_text("Open door · door.open · channel: 1").click()
         await page.get_by_text("Vollständige Lovelace-Konfiguration freigeben").click()
-        await page.get_by_text("Schalten und Lichtsteuerung", exact=False).click()
+        await page.get_by_text("Geräte bedienen", exact=True).click()
+        lamp = page.get_by_role("checkbox", name="Stehlampe (light.room)", exact=True)
+        blind = page.get_by_role("checkbox", name="Jalousie (cover.blind)", exact=True)
+        await expect(lamp).to_be_checked()
+        await expect(blind).not_to_be_checked()
+        await blind.check()
         await page.get_by_text("Kameras mit Bild", exact=False).click()
         await page.get_by_text("Verlauf der letzten 24 Stunden").click()
         await page.get_by_text("Termine ausgewählter Kalender").click()
@@ -630,7 +647,7 @@ async def main():
         await page.get_by_text("Share selected tab configurations", exact=False).click()
         await page.locator("select").select_option("none")
         await page.get_by_text("Clickable entities", exact=False).click()
-        await page.get_by_text("Allow switching", exact=False).click()
+        await page.get_by_text("Control devices", exact=True).click()
         await page.get_by_text("Select all", exact=True).click()
         await page.get_by_text("Open door · door.open · channel: 1").click()
         await check_save_position(page)

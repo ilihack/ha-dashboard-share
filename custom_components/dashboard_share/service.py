@@ -167,6 +167,7 @@ class Service:
                             "ordinary_tabs": ordinary_tabs[eid],
                             "editable": ref["card"] is not None,
                             "attributes": native.selectable(state),
+                            "control": native.control_kind(eid),
                         }
                         for eid, ref in refs.items()
                         if (state := self.source.state(eid)) is not None
@@ -400,6 +401,18 @@ class Service:
         read = partial(self.source.history, requested)
         return {"states": await self.recorded(token, read)}
 
+    def controls(self, grant, entities):
+        """List the entities that the guest may control."""
+        chosen = grant.get("controls")
+        kinds = ("basic",) if chosen is None else ("basic", "more")
+        return [
+            eid
+            for eid in entities
+            if grant.get("control") is True
+            and (chosen is None or eid in chosen)
+            and native.control_kind(eid) in kinds
+        ]
+
     async def action(self, data, token):
         """Perform an approved action exactly as the dashboard describes it."""
         grant, visible = await self.view(token, data.get("board"))
@@ -488,11 +501,13 @@ class Service:
 
     async def control(self, data, token):
         """Act on one approved entity. A slow device holds up nobody else."""
-        _, allowed = await self.scope(token, data.get("board"), "control")
+        grant, allowed = await self.scope(token, data.get("board"), "control")
         eid = string(data.get("entity"), 256)
         state = self.source.state(eid) if eid in allowed else None
-        check(state is not None, "forbidden", 403)
-        action = native.action(state, data)
+        check(state and eid in self.controls(grant, [eid]), "forbidden", 403)
+        # Shares from before the choice of single devices keep what they allowed.
+        old = grant.get("controls") is None
+        action = native.action(state, data, native.BASIC if old else native.CONTROLS)
         self.changes.spend(self.authorized(token)["username"])
         await self.source.control(*action)
         return {}
@@ -619,6 +634,11 @@ class Service:
             if op in ("open", "update"):
                 metadata = await self.source.native(key) if op == "open" else {}
                 self.authorized(token)
+                # Right after a restart, some of them have no state yet.
+                shared = [eid for eid in ids if eid in refs]
+                controls = self.controls(grant, shared)
+                # Old shares show what they always did.
+                chosen = controls if grant.get("controls") is not None else ()
                 states = {
                     eid: native.compressed(
                         state,
@@ -627,9 +647,10 @@ class Service:
                         self.live.link(token, key, eid)
                         if grant.get("camera") is True and eid.startswith("camera.")
                         else None,
+                        eid in chosen,
                     )
-                    for eid in ids
-                    if eid in refs and (state := self.source.state(eid)) is not None
+                    for eid in shared
+                    if (state := self.source.state(eid)) is not None
                 }
                 config_id = revision
                 if op == "open":
@@ -646,8 +667,7 @@ class Service:
                 known = data.get("revision") == revision
                 wanted = data.get("templates", []) if known else []
                 if op == "open":
-                    # Right after a restart, some of them have no state yet.
-                    metadata["entities"] = [eid for eid in ids if eid in refs]
+                    metadata["entities"] = shared
                     metadata["templates"] = [
                         {"template": text, "config": card} for text, card in texts
                     ]
@@ -662,6 +682,7 @@ class Service:
                     "details": grant["details"],
                     "edit": mode,
                     "control": grant["control"],
+                    "controls": controls,
                     "history": grant["history"],
                     "statistics": grant.get("statistics") is True,
                     "camera": grant.get("camera") is True,

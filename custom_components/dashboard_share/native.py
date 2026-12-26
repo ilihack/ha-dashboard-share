@@ -51,8 +51,10 @@ def selectable(state):
     )
 
 
-def compressed(state, details, attributes, picture=None):
+def compressed(state, details, attributes, picture=None, control=False):
     keys = DISPLAY | EXTRA if details else DISPLAY
+    if control:
+        keys = keys | CONTROL
     if attributes:
         keys = keys | set(selectable(state)).intersection(attributes)
     shown = {k: v for k, v in state.attributes.items() if k in keys}
@@ -125,16 +127,166 @@ def receive_only(offer):
     return "\r\n".join([*result[:-1], ""])
 
 
-def bounded(value, minimum, maximum):
-    check(
-        type(value) in (float, int)
-        and minimum <= value <= maximum
-        and math.isfinite(value)
+def between(low, high):
+    """Accept numbers within limits. A name refers to a limit that the device reports."""
+
+    def valid(value, attributes):
+        limits = [attributes.get(x) if isinstance(x, str) else x for x in (low, high)]
+        return (
+            all(type(n) in (int, float) for n in (value, *limits))
+            and limits[0] <= value <= limits[1]
+            and math.isfinite(value)
+        )
+
+    return valid
+
+
+def listed(name):
+    """Accept what the device itself offers."""
+    return lambda value, attributes: (
+        isinstance(value, str) and value in (attributes.get(name) or ())
     )
 
 
-def action(state, request):
-    """No generic service forwarding, templates, areas, device targets or scripts."""
+def matching(pattern):
+    return lambda value, attributes: (
+        isinstance(value, str) and re.fullmatch(pattern, value, re.ASCII) is not None
+    )
+
+
+def numbers(*limits):
+    return lambda value, attributes: (
+        isinstance(value, list)
+        and len(value) == len(limits)
+        and all(
+            between(0, limit)(n, attributes)
+            for n, limit in zip(value, limits, strict=True)
+        )
+    )
+
+
+def flag(value, attributes):
+    return type(value) is bool
+
+
+DAY = r"\d{4}-\d\d-\d\d"
+TIME = r"\d\d:\d\d(:\d\d(\.\d{1,6})?)?"
+MOMENT = matching(DAY + "[T ]" + TIME + r"(Z|[+-]\d\d:\d\d)?")
+PERCENT = between(0, 100)
+ON_OFF = {"turn_on": {}, "turn_off": {}, "toggle": {}}
+# Every action with the only values that it accepts. The first domains belong to the
+# right to control since it exists. All others need their entity to be selected.
+BASIC = {
+    "light": {
+        **ON_OFF,
+        "turn_on": {
+            "brightness": between(0, 255),
+            "brightness_pct": PERCENT,
+            "color_temp_kelvin": between(1000, 10000),
+        },
+    },
+    "switch": ON_OFF,
+    "input_boolean": ON_OFF,
+    "fan": ON_OFF,
+    "input_number": {"set_value": {"value": between("min", "max")}},
+    "input_select": {"select_option": {"option": listed("options")}},
+}
+CONTROLS = {
+    **BASIC,
+    "light": {
+        **ON_OFF,
+        "turn_on": {
+            **BASIC["light"]["turn_on"],
+            "rgb_color": numbers(255, 255, 255),
+            "hs_color": numbers(360, 100),
+        },
+    },
+    "fan": {
+        **ON_OFF,
+        "set_percentage": {"percentage": PERCENT},
+        "set_preset_mode": {"preset_mode": listed("preset_modes")},
+        "oscillate": {"oscillating": flag},
+        "set_direction": {"direction": matching("forward|reverse")},
+    },
+    "number": BASIC["input_number"],
+    "select": BASIC["input_select"],
+    "button": {"press": {}},
+    "input_button": {"press": {}},
+    "scene": {"turn_on": {}},
+    "script": ON_OFF,
+    "climate": {
+        **ON_OFF,
+        "set_temperature": {
+            "temperature": between("min_temp", "max_temp"),
+            "target_temp_low": between("min_temp", "max_temp"),
+            "target_temp_high": between("min_temp", "max_temp"),
+            "hvac_mode": listed("hvac_modes"),
+        },
+        "set_humidity": {"humidity": between("min_humidity", "max_humidity")},
+        "set_hvac_mode": {"hvac_mode": listed("hvac_modes")},
+        "set_preset_mode": {"preset_mode": listed("preset_modes")},
+        "set_fan_mode": {"fan_mode": listed("fan_modes")},
+        "set_swing_mode": {"swing_mode": listed("swing_modes")},
+    },
+    "water_heater": {
+        **dict.fromkeys(("turn_on", "turn_off"), {}),
+        "set_temperature": {"temperature": between("min_temp", "max_temp")},
+        "set_operation_mode": {"operation_mode": listed("operation_list")},
+    },
+    "humidifier": {
+        **ON_OFF,
+        "set_humidity": {"humidity": between("min_humidity", "max_humidity")},
+        "set_mode": {"mode": listed("available_modes")},
+    },
+    "cover": {
+        **dict.fromkeys(("open_cover", "close_cover", "stop_cover", "toggle"), {}),
+        **dict.fromkeys(("open_cover_tilt", "close_cover_tilt", "stop_cover_tilt"), {}),
+        "set_cover_position": {"position": PERCENT},
+        "set_cover_tilt_position": {"tilt_position": PERCENT},
+    },
+    "valve": {
+        **dict.fromkeys(("open_valve", "close_valve", "stop_valve", "toggle"), {}),
+        "set_valve_position": {"position": PERCENT},
+    },
+    "lock": dict.fromkeys(("lock", "unlock", "open"), {"code": matching(r"\w{1,20}")}),
+    "media_player": {
+        **ON_OFF,
+        **dict.fromkeys(("media_play", "media_pause", "media_play_pause"), {}),
+        **dict.fromkeys(("media_stop", "media_next_track"), {}),
+        **dict.fromkeys(("media_previous_track", "volume_up", "volume_down"), {}),
+        "volume_set": {"volume_level": between(0, 1)},
+        "volume_mute": {"is_volume_muted": flag},
+    },
+    "vacuum": dict.fromkeys(("start", "pause", "stop", "return_to_base", "locate"), {}),
+    "lawn_mower": dict.fromkeys(("start_mowing", "pause", "dock"), {}),
+    "input_datetime": {
+        "set_datetime": {
+            "date": matching(DAY),
+            "time": matching(TIME),
+            "datetime": MOMENT,
+        }
+    },
+    "date": {"set_value": {"date": matching(DAY)}},
+    "time": {"set_value": {"time": matching(TIME)}},
+    "datetime": {"set_value": {"datetime": MOMENT}},
+}
+# Values that these controls need in addition to what cards display anyway.
+CONTROL = set(
+    """
+swing_modes swing_mode min_humidity max_humidity available_modes operation_list
+operation_mode current_tilt_position oscillating direction code_format has_date has_time
+reports_position
+""".split()
+)
+
+
+def control_kind(eid):
+    domain = eid.split(".", 1)[0]
+    return "basic" if domain in BASIC else "more" if domain in CONTROLS else None
+
+
+def action(state, request, controls=CONTROLS):
+    """No generic service forwarding, templates, areas, device targets or free text."""
     eid = state.entity_id
     domain = eid.split(".", 1)[0]
     op = request.get("service")
@@ -142,36 +294,18 @@ def action(state, request):
     check(
         isinstance(args, dict)
         and isinstance(op, str)
-        and request.get("domain") == domain,
-        status=403,
+        and request.get("domain") == domain
+        and op in controls.get(domain, {}),
+        "forbidden",
+        403,
     )
-    args = args.copy()
-    if domain in ("light", "switch", "input_boolean", "fan") and op in (
-        "toggle",
-        "turn_on",
-        "turn_off",
-    ):
-        if domain == "light" and op == "turn_on":
-            for k, hi in (
-                ("brightness", 255),
-                ("brightness_pct", 100),
-                ("color_temp_kelvin", 10000),
-            ):
-                if k in args:
-                    bounded(args[k], 0, hi)
-                    if k == "color_temp_kelvin":
-                        check(args[k] >= 1000)
-            check(set(args) <= {"brightness", "brightness_pct", "color_temp_kelvin"})
-        else:
-            check(not args)
-    elif domain == "input_number" and op == "set_value":
-        check(set(args) == {"value"})
-        bounded(args["value"], state.attributes["min"], state.attributes["max"])
-    elif domain == "input_select" and op == "select_option":
-        check(
-            set(args) == {"option"}
-            and args["option"] in state.attributes.get("options", ())
+    accepted = controls[domain][op]
+    check(
+        all(
+            name in accepted and accepted[name](value, state.attributes)
+            for name, value in args.items()
         )
-    else:
-        check(False, status=403)
+        # An action that sets something needs a value, except for simply turning on.
+        and (args or not accepted or op in ("turn_on", "lock", "unlock", "open"))
+    )
     return domain, op, {"entity_id": eid, **args}

@@ -633,7 +633,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
         webcomponent_name="dashboard-share-admin",
         sidebar_title="Dashboard Share",
         sidebar_icon="mdi:account-key-outline",
-        module_url=f"{BASE}/admin.js?v=18",
+        module_url=f"{BASE}/admin.js?v=19",
         require_admin=True,
     )
     entry.runtime_data = Service(

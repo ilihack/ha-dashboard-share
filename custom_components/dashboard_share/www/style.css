@@ -27,8 +27,8 @@ h1,h2,h3,b,label {font-weight:500}
 h3,b {font-size:16px}
 .card>h2+p {margin-top:8px}
 .card>.actions:last-child {border-top:1px solid var(--stroke);padding-top:12px;margin-bottom:0}
-.tab-list {border-inline-start:2px solid var(--stroke);padding-inline-start:16px;margin-inline-start:9px}
-.tab-list .tick {min-height:36px;margin-block:4px}
+.tab-list,.control-list {border-inline-start:2px solid var(--stroke);padding-inline-start:16px;margin-inline-start:9px}
+.tab-list .tick,.control-list .tick {min-height:36px;margin-block:4px}
 :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 :host :is(input,select,button) {scroll-margin-top:84px}
 #notice {scroll-margin-top:80px}
