@@ -9,7 +9,15 @@ from collections import defaultdict
 from functools import partial
 
 from . import boards, links, native
-from .access import Denied, Sessions, check, password_hash, string, validate_rules
+from .access import (
+    Denied,
+    Sessions,
+    check,
+    invited,
+    password_hash,
+    string,
+    validate_rules,
+)
 from .live import MAX_STREAMS, Live
 
 CAMERA = (
@@ -33,15 +41,16 @@ class Service:
         self.live = Live()
         self.revision_key = secrets.token_bytes(32)
         self.lock = asyncio.Lock()
-        self.hash_lock = asyncio.Lock()
+        # One password check at a time. Strangers wait in a queue of their own.
+        self.hashing = {trusted: asyncio.Lock() for trusted in (False, True)}
         # Statistics use two of Core's four database threads. Pictures can start an
         # encoder each, so every account loads eight at a time.
         self.reads = asyncio.Semaphore(2)
         self.pictures = defaultdict(partial(asyncio.Semaphore, 8))
         self.running = True
 
-    async def hash(self, password, salt=None):
-        async with self.hash_lock:
+    async def hash(self, password, salt=None, trusted=False):
+        async with self.hashing[trusted]:
             return await self.executor(password_hash, password, salt)
 
     async def commit(self, user, account, revoke=True):
@@ -59,12 +68,16 @@ class Service:
 
     async def admin(self, data):
         op = data.get("op")
-        # Supervisor I/O must never hold the lock shared with guest requests.
+        # Supervisor I/O and hashing must never hold the lock shared with guest requests.
         extra = (
             await self.source.app_origins()
             if op in ("list", "origins", "add_origin")
             else ()
         )
+        password = string(data.get("password", ""), 256) if op == "save" else ""
+        hashed = None
+        if len(password.strip()) >= 12:
+            hashed = await self.hash(password, trusted=True)
         async with self.lock:
             check(self.running, status=503)
             if op in ("add_origin", "remove_origin"):
@@ -122,21 +135,21 @@ class Service:
                 }
             user = string(data.get("username"))
             existing = self.accounts.get(user)
-            if op in ("delete", "disable"):
+            if op in ("delete", "disable", "renew_link"):
                 check(
                     existing and existing["version"] == data.get("version"),
                     "entry_changed",
                     409,
                 )
+                change = {
+                    "disable": {"active": False},
+                    "renew_link": {"key": secrets.token_hex(16)},
+                }.get(op, {})
                 await self.commit(
                     user,
                     None
                     if op == "delete"
-                    else {
-                        **existing,
-                        "active": False,
-                        "version": secrets.token_hex(12),
-                    },
+                    else {**existing, **change, "version": secrets.token_hex(12)},
                 )
                 return {}
             check(op == "save")
@@ -180,27 +193,37 @@ class Service:
                     allowed = native.selectable(self.source.state(eid))
                     check(all(isinstance(k, str) and k in allowed for k in keys))
                 account["grants"][key]["attributes"] = attrs
-            password = string(data.get("password", ""), 256)
-            if not existing or password:
-                check(
-                    len(password.strip()) >= 12,
-                    "password_short",
-                )
-                account["password"] = await self.hash(password)
-            else:
-                account["password"] = existing["password"]
+            check(hashed or existing and not password, "password_short")
+            account["password"] = hashed or existing["password"]
+            personal = data.get("personal", False)
+            check(type(personal) is bool)
+            if personal:
+                account["key"] = (existing or {}).get("key") or secrets.token_hex(16)
             account["version"] = secrets.token_hex(12)
             await self.commit(user, account)
             return {}
 
     async def login(self, data, remote):
-        self.sessions.throttle(remote)
         user = string(data.get("username"), 48).strip().lower()
         password = string(data.get("password"), 256)
-        account = self.accounts.get(user)
+        key = string(data.get("key", ""), 64)
+        found = self.accounts.get(user)
+        personal = bool(found and found.get("key"))
+        # Without its personal link, an account looks like an unknown name.
+        account = None if personal and not invited(found, key) else found
+        if account and personal:
+            self.sessions.throttle(remote, user)
+        else:
+            # Refuse strangers at no cost if every account needs its personal link.
+            check(
+                any(a["active"] and not a.get("key") for a in self.accounts.values()),
+                "login_failed",
+                403,
+            )
+            self.sessions.throttle(remote)
         saved = account["password"] if account else self.sessions.dummy
-        digest = await self.hash(password, saved["salt"])
-        check(self.running and account is self.accounts.get(user), status=403)
+        digest = await self.hash(password, saved["salt"], bool(account and personal))
+        check(self.running and found is self.accounts.get(user), "login_failed", 403)
         token = self.sessions.issue(account, self.now(), digest)
         self.live.prune(self.sessions.tokens)
         return {"token": token}

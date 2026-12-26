@@ -231,7 +231,10 @@ async def main():
         await expect(page.locator(".save-action")).to_have_count(0)
         await expect(page.get_by_text("Sperren")).to_be_visible()
         await expect(page.get_by_text("Monatswerte · Kameras")).to_be_visible()
+        # General links would not work. Only the account offers links to copy.
+        await expect(page.get_by_text("Neuen Link erzeugen")).to_be_visible()
         await expect(page.get_by_text("Link kopieren")).to_have_count(4)
+        invitation = "/guest#gast/" + service.accounts["gast"]["key"]
         await expect(
             page.get_by_text("Freigabe gespeichert.", exact=False)
         ).to_be_visible()
@@ -240,14 +243,16 @@ async def main():
         await page.locator(".link-editor input").fill("https://tunnel.example.org/")
         service.source.apps = [("cloudflare", "https://auto.example.org")]
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        await expect(page.get_by_text("Cloudflare Tunnel", exact=True)).to_be_visible()
+        await expect(page.get_by_text("Cloudflare Tunnel", exact=True)).to_have_count(2)
         await expect(page.locator(".link-editor input")).to_have_value(
             "https://tunnel.example.org/"
         )
         service.source.apps = []
         await page.get_by_text("Adresse hinzufügen", exact=True).click()
         link = page.get_by_role(
-            "link", name="https://tunnel.example.org/api/dashboard_share/guest"
+            "link",
+            name="https://tunnel.example.org/api/dashboard_share/guest",
+            exact=True,
         )
         await expect(link).to_be_visible()
         assert await page.locator(".page").evaluate(
@@ -256,12 +261,14 @@ async def main():
         await page.reload()
         await expect(link).to_be_visible()
         await page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        await expect(page.get_by_text("Neuen Link erzeugen")).to_be_hidden()
+        await page.get_by_text("Persönlicher Link", exact=True).click()
         await page.get_by_role(
             "button", name="Link kopieren · Eigene externe Adresse"
         ).click()
         assert (
             await page.evaluate("navigator.clipboard.readText()")
-            == "https://tunnel.example.org/api/dashboard_share/guest"
+            == "https://tunnel.example.org/api/dashboard_share" + invitation
         )
         page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
         await page.get_by_role("button", name="Entfernen", exact=True).click()
@@ -301,8 +308,13 @@ async def main():
         )
 
         async def sign_in(locale):
-            await guest.goto(str(server.make_url(BASE + "/guest?lang=" + locale)))
-            await guest.locator("[name=username]").fill("gast")
+            url = str(server.make_url(BASE + "/guest?lang=" + locale))
+            await guest.goto(url)
+            await expect(guest.locator("[name=username]")).to_be_editable()
+            # Pasting the link into the open page does not load it again.
+            await guest.goto(url + invitation.removeprefix("/guest"))
+            await expect(guest.locator("[name=username]")).to_have_value("gast")
+            await expect(guest.locator("[name=username]")).not_to_be_editable()
             await guest.locator("[name=password]").fill(PASSWORD)
             await guest.get_by_text(
                 "Anmelden" if locale == "de" else "Sign in", exact=True

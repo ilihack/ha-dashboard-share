@@ -9,6 +9,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from datetime import date, datetime, timedelta
+from ipaddress import ip_address, ip_network
 
 
 class Denied(Exception):
@@ -42,6 +43,22 @@ def password_hash(password, salt=None):
         dklen=32,
     )
     return {"salt": salt, "digest": digest.hex()}
+
+
+def invited(account, key):
+    """Tell whether a sign-in came through the personal link of this account."""
+    return hmac.compare_digest(account["key"].encode(), key.encode())
+
+
+def network(remote):
+    """Count a whole IPv6 connection as one visitor. It owns 2**64 addresses."""
+    try:
+        address = ip_address(remote or "")
+    except ValueError:
+        return remote or "unknown"
+    if address.version == 4:
+        return str(address)
+    return str(address.ipv4_mapped or ip_network((int(address), 64), strict=False))
 
 
 def validate_rules(data):
@@ -129,21 +146,25 @@ class Sessions:
         self.attempts = defaultdict(deque)
         self.dummy = {"salt": secrets.token_hex(16), "digest": "0" * 64}
 
-    def throttle(self, remote):
+    def throttle(self, remote, guest=None):
+        """Limit attempts. Strangers cannot use up those of a personal link."""
+        limits = ((None, 40), (network(remote), 6))
+        if guest:
+            limits = ((("link", guest), 10),)
         now = time.monotonic()
         for key, times in list(self.attempts.items()):
             while times and times[0] <= now - 60:
                 times.popleft()
             if not times:
                 del self.attempts[key]
-        for key, limit in ((None, 40), (remote or "unknown", 6)):
+        for key, limit in limits:
             check(
                 len(self.attempts.get(key, ())) < limit,
                 "too_many",
                 429,
             )
-        self.attempts[None].append(now)
-        self.attempts[remote or "unknown"].append(now)
+        for key, _ in limits:
+            self.attempts[key].append(now)
 
     def issue(self, account, now, digest):
         allowed = window(account, now) if account else None

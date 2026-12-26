@@ -22,10 +22,10 @@ Gib Gästen Zugriff auf einzelne Dashboards, ohne ein Home-Assistant-Konto für 
 
 ### Erste Freigabe anlegen
 
-1. **Gastkonto** · Wähle **Neue Freigabe**. Vergib einen Benutzernamen und ein eigenes Kennwort mit mindestens 12 Zeichen. Lass **Konto aktiviert** eingeschaltet, wenn der Zugang im gewählten Zeitraum funktionieren soll.
+1. **Gastkonto** · Wähle **Neue Freigabe**. Vergib einen Benutzernamen und ein eigenes Kennwort mit mindestens 12 Zeichen. Lass **Konto aktiviert** eingeschaltet, wenn der Zugang im gewählten Zeitraum funktionieren soll. Mit **Nur über einen persönlichen Link anmelden** gelingt die Anmeldung nur über den Link dieses Kontos.
 2. **Zugriffszeiten** · Wähle die erlaubten Tage. Leere Datums- und Zeitfelder erlauben ganztägigen Zugriff an diesen Tagen. Die Sitzungsdauer begrenzt die Zeit bis zur nächsten Anmeldung.
 3. **Dashboards und Rechte** · Klicke den Dashboard-Namen an. Wähle das gesamte Dashboard oder einzelne Tabs und bestätige die angezeigte Freigabe. Wähle unter **Live-Daten** die benötigten Entitäten aus. Für reinen Lesezugriff lass Steuerung und Bearbeitung ausgeschaltet.
-4. **Speichern und testen** · Klicke **Speichern → Link kopieren**. Öffne den Link in einem privaten Browserfenster und teste die Rechte. Übermittle das Kennwort separat.
+4. **Speichern und testen** · Klicke **Speichern** und beim Konto auf **Persönlicher Link → Link kopieren**. Öffne den Link in einem privaten Browserfenster und teste die Rechte. Übermittle das Kennwort separat.
 
 ### Nur einzelne Tabs teilen
 
@@ -53,11 +53,15 @@ Unter **Links zur Gastanmeldung** siehst du die aktuelle Adresse, lokale Adresse
 
 Die Linkliste ist nur für Administratoren sichtbar. Hinzufügen und Entfernen ändern weder den Fernzugriff noch die Berechtigungen.
 
-Über **☰** unten rechts wechseln Gäste das Dashboard oder melden sich ab. Unter **Dashboard Share → Bearbeiten** kannst du weitere Dashboards zum Konto hinzufügen. **Sperren** beendet aktive Sitzungen sofort. Zum Entsperren wähle **Bearbeiten → Konto aktiviert → Speichern**.
+Über **☰** unten rechts wechseln Gäste das Dashboard oder melden sich ab. Unter **Dashboard Share → Bearbeiten** kannst du weitere Dashboards zum Konto hinzufügen. **Sperren** beendet aktive Sitzungen sofort. Zum Entsperren wähle **Bearbeiten → Konto aktiviert → Speichern**. Ist ein persönlicher Link in falsche Hände geraten, wähle **Neuen Link erzeugen**. Der alte funktioniert dann nicht mehr. Bestehende Konten behalten ihre bisherige Anmeldung, bis du unter **Bearbeiten** auf den persönlichen Link umstellst.
 
 **Update von 0.1.0**
 
 Die alte Gastansicht entfällt. Alte Freigaben bleiben gesperrt, bis du das Konto unter **Dashboard Share → Bearbeiten** öffnest, die vollständige Freigabe pro Dashboard bestätigst und speicherst. Gastnamen und Reihenfolgen aus der früheren separaten Darstellung werden nicht übernommen.
+
+**Zurück zu einer älteren Version**
+
+Version 0.5.5 und ältere kennen keine persönlichen Links. Dort genügen wieder Name und Kennwort. Sperre betroffene Konten, bevor du zurückgehst.
 
 Bei unbekannter Sprache oder fehlenden Texten verwendet Dashboard Share Englisch. Regionale Varianten wie `de-AT` verwenden die Basissprache, sofern es keinen eigenen Katalog gibt. Ohne Linkvorgabe verwendet die Gastanmeldung die Browsersprache. Mit `?lang=de` oder `?lang=en` kannst du die Sprache vorbelegen.
 
@@ -88,7 +92,7 @@ Die Zeitzone von Home Assistant gilt. Leere Datumsfelder lassen die jeweilige Gr
 
 Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle vier Sekunden an. Eine Sitzung dauert maximal 1–1.440 Minuten gemäß Einstellung. Sperren, Ändern oder Löschen des Kontos beendet Sitzungen. Schon übertragene Daten können auf dem Endgerät verbleiben. Das Entfernen der Integration löscht die Konten. Ein Neuladen der Gastseite erfordert eine neue Anmeldung.
 
-Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang, ein separates Browserprofil ohne angemeldeten HA-Benutzer und individuelle Gastkennwörter. Bereits vorhandene Home-Assistant-Konten behalten ihre eigenen Zugriffsrechte. Die Integration speichert Kennwörter als scrypt-Hash mit individuellem Salt und hält Sitzungstokens im Arbeitsspeicher. Es gelten sechs Anmeldeversuche je IP und 40 insgesamt pro Minute, einschließlich erfolgreicher Anmeldungen.
+Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang, ein separates Browserprofil ohne angemeldeten HA-Benutzer und individuelle Gastkennwörter. Bereits vorhandene Home-Assistant-Konten behalten ihre eigenen Zugriffsrechte. Die Integration speichert Kennwörter als scrypt-Hash mit individuellem Salt und hält Sitzungstokens im Arbeitsspeicher. Über einen persönlichen Link sind zehn Anmeldeversuche pro Minute möglich. Konten ohne ihn teilen sich sechs Versuche je Adresse (IPv6: je /64-Netz) und 40 insgesamt pro Minute, einschließlich erfolgreicher Anmeldungen.
 
 ## English
 
@@ -106,10 +110,10 @@ Give guests access to selected dashboards without creating Home Assistant accoun
 
 ### Create your first share
 
-1. **Guest account** · Select **New share**. Choose a username and a unique password of at least 12 characters. Leave **Account enabled** checked for access during the selected period.
+1. **Guest account** · Select **New share**. Choose a username and a unique password of at least 12 characters. Leave **Account enabled** checked for access during the selected period. With **Sign in through a personal link only**, guests need the link of this account to sign in.
 2. **Access times** · Select the allowed days. Leave dates and times blank for all-day access on those days. Session length determines when guests must sign in again.
 3. **Dashboards and permissions** · Click the dashboard name. Choose the whole dashboard or individual tabs and confirm the displayed scope. Under **Live data**, select the required entities. For read-only access, leave controls and editing disabled.
-4. **Save and test** · Select **Save → Copy link**. Open the link in a private browser window to verify access. Send the password separately.
+4. **Save and test** · Select **Save**, then **Personal link → Copy link** with the account. Open the link in a private browser window to verify access. Send the password separately.
 
 ### Share individual tabs
 
@@ -137,11 +141,15 @@ For a display-only dashboard, disable details, controls and history. With both d
 
 Only administrators see the link list. Adding or removing URLs does not change remote access or guest permissions.
 
-Guests can switch dashboards or sign out using **☰** at the bottom right. Use **Dashboard Share → Edit** to add dashboards to an existing account. **Disable** ends active sessions immediately. To restore access, choose **Edit → Account enabled → Save**.
+Guests can switch dashboards or sign out using **☰** at the bottom right. Use **Dashboard Share → Edit** to add dashboards to an existing account. **Disable** ends active sessions immediately. To restore access, choose **Edit → Account enabled → Save**. If a personal link got into the wrong hands, select **Create new link**. The old one stops working. Existing accounts keep their previous sign-in until you switch them to a personal link under **Edit**.
 
 **Upgrading from 0.1.0**
 
 The separate guest layout has been retired. Existing shares remain blocked until you open **Dashboard Share → Edit**, confirm full configuration sharing for each dashboard and save the account. Custom names and ordering from the old guest layout are discarded.
+
+**Going back to an older version**
+
+Version 0.5.5 and older do not know personal links. There, name and password are enough again. Disable affected accounts before you go back.
 
 Dashboard Share falls back to English for unknown languages and missing messages. Regional variants such as `de-AT` use the base language if no exact catalog exists. Guest sign-in uses the browser language unless the link specifies a language. Append `?lang=en` or `?lang=de` to preselect a language.
 
@@ -172,7 +180,7 @@ Home Assistant's time zone applies. Blank dates leave the corresponding boundary
 
 The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. Refreshing the guest page requires signing in again.
 
-Use HTTPS or a trusted VPN, a dedicated browser profile without a signed-in HA account and individual guest passwords. Existing HA accounts retain their own access. Passwords are hashed with scrypt and a unique salt. Session tokens are kept in memory. Login limits are six attempts per IP and 40 overall per minute, including successful attempts.
+Use HTTPS or a trusted VPN, a dedicated browser profile without a signed-in HA account and individual guest passwords. Existing HA accounts retain their own access. Passwords are hashed with scrypt and a unique salt. Session tokens are kept in memory. A personal link allows ten sign-in attempts per minute. Accounts without one share six attempts per address (IPv6: per /64 network) and 40 overall per minute, including successful attempts.
 
 ## Entwicklung / Development
 

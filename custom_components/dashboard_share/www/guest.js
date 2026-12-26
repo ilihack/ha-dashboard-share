@@ -3,6 +3,18 @@ const $=s=>document.querySelector(s);
 const login=$("#login"), dashboard=$("#dashboard"), notice=$("#notice"), menu=$("dialog");
 let token="", current="", serial=0, timer, live, t;
 for (const [code,name] of languages) $("#lang").add(new Option(name,code));
+// A personal link carries the name and a secret behind the "#". Browsers keep that
+// part to themselves, so it never shows up in the logs of a server or proxy.
+let key="";
+function invitation() {
+  const [name,secret=""]=location.hash.slice(1).split("/");
+  key=secret;
+  login.elements.username.defaultValue=name;
+  login.elements.username.readOnly=!!secret;
+  login.reset();
+}
+invitation();
+window.addEventListener("hashchange",invitation);
 function localize(locale) {
   $("#lang").value=document.documentElement.lang=locale;
   t=translator(locale);
@@ -102,7 +114,7 @@ login.onsubmit=async ev=>{
   ev.preventDefault();
   const btn=login.querySelector("button");
   btn.disabled=true;
-  const data=await request("login",Object.fromEntries(new FormData(login)));
+  const data=await request("login",{...Object.fromEntries(new FormData(login)),key});
   btn.disabled=false;
   login.reset();
   if(!data) return;

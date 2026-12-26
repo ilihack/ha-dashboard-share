@@ -30,7 +30,7 @@ from homeassistant.util import dt as dt_util
 from webrtc_models import RTCIceCandidateInit
 
 
-async def check_routes(hass, password):
+async def check_routes(hass, credentials):
     base = "http://127.0.0.1:8123/api/dashboard_share"
     async with ClientSession() as client:
         async with client.get(base + "/languages.json") as response:
@@ -59,7 +59,7 @@ async def check_routes(hass, password):
                 assert "digest" not in await response.text()
         async with client.post(
             base + "/session",
-            json={"op": "login", "username": "gast", "password": password},
+            json={"op": "login", **credentials},
         ) as response:
             assert response.status == 200, response.status
             guest = (await response.json())["token"]
@@ -301,6 +301,7 @@ async def run(folder):
                 "op": "save",
                 "username": "gast",
                 "password": password,
+                "personal": True,
                 "active": True,
                 "minutes": 10,
                 "first": "",
@@ -330,10 +331,10 @@ async def run(folder):
         await service.admin(
             {"op": "add_origin", "origin": "https://tunnel.example.org"}
         )
-        await check_routes(hass, password)
-        login = await service.guest(
-            {"op": "login", "username": "gast", "password": password}, "", "localhost"
-        )
+        key = service.accounts["gast"]["key"]
+        credentials = {"username": "gast", "password": password, "key": key}
+        await check_routes(hass, credentials)
+        login = await service.guest({"op": "login", **credentials}, "", "localhost")
         native = await service.guest(
             {"op": "open", "board": "storage:test"}, login["token"], "localhost"
         )

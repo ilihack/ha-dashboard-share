@@ -64,12 +64,12 @@ class ShareAdmin extends HTMLElement {
     document.removeEventListener("visibilitychange",this.updateLinks);
   }
   async refreshLinks() {
-    const rows=this.content.querySelector(".guest-rows");
-    if (!rows || document.hidden || this.loadingLinks) return;
+    const lists=this.content.querySelectorAll(".guest-rows");
+    if (!lists.length || document.hidden || this.loadingLinks) return;
     this.loadingLinks=true;
     try {
       const result=await this._hass.callApi("POST","dashboard_share/admin",{op:"origins",lang:this.locale});
-      if (rows.isConnected) this.renderLinks(rows,result.origins);
+      for (const rows of lists) if (rows.isConnected) this.renderLinks(rows,result.origins);
     } catch {
       // Keep the last list during a reconnect. Retry on the next refresh.
     } finally {
@@ -103,7 +103,7 @@ class ShareAdmin extends HTMLElement {
       return null;
     }
   }
-  async list(message = "") {
+  async list(message = "", opened = "") {
     const {t,days,modes}=this.labels;
     this.notice.textContent = message || t("loading");
     const result = await this.api({op:"list"});
@@ -117,8 +117,10 @@ class ShareAdmin extends HTMLElement {
     this.zone = result.zone;
     const add = btn(t("add_account"), () => this.form(), "primary", "plus");
     const links=node("section","","card guest-links");
-    links.append(node("h2",t("guest_link")),node("p",t("link_help"),"muted"));
-    this.guestLinks(links,result.origins || []);
+    // Without the secret of an account, a general link leads nowhere.
+    const personal=result.users.length && result.users.every(user=>user.key);
+    links.append(node("h2",t("guest_link")),node("p",t(personal?"personal_only":"link_help"),"muted"));
+    this.guestLinks(links,result.origins || [],personal);
     if (!result.users.length) {
       this.content.innerHTML = `
         <h1>${t("shares")}</h1>
@@ -156,6 +158,20 @@ class ShareAdmin extends HTMLElement {
         if (op === "delete" && !confirm(t("confirm_delete",{username:user.username}))) return;
         if (await this.api({op, username:user.username,version:user.version})) this.list(t("changed"));
       };
+      if (user.key) {
+        const details = node("details","","guest-links");
+        details.open = user.username===opened;
+        const rows = node("div","","guest-rows");
+        rows.hash = `#${user.username}/${user.key}`;
+        this.renderLinks(rows,result.origins || []);
+        details.append(node("summary",t("personal_link")),node("p",t("personal_link_help"),"muted"),rows,
+          btn(t("renew_link"),async()=>{
+            if (confirm(t("confirm_renew",{username:user.username})) &&
+              await this.api({op:"renew_link",username:user.username,version:user.version}))
+              await this.list(t("link_renewed"),user.username);
+          },"secondary","link-variant-plus"));
+        row.append(details);
+      }
       actions.append(btn(t("edit"),()=>this.form(user),"secondary","pencil-outline"));
       if (user.active) actions.append(btn(t("disable"),()=>change("disable"),"secondary","lock-outline"));
       actions.append(btn(t("delete"),()=>change("delete"),"danger","delete-outline"));
@@ -185,7 +201,7 @@ class ShareAdmin extends HTMLElement {
       const link=node("a","");
       link.target="_blank";
       link.rel="noopener noreferrer";
-      link.href=new URL(base+"/guest",url).href;
+      link.href=new URL(base+"/guest"+(section.hash||""),url).href;
       link.textContent=link.href;
       info.append(title,link);
       const actions=node("div","","actions");
@@ -204,8 +220,8 @@ class ShareAdmin extends HTMLElement {
         this.notice.scrollIntoView({block:"nearest"});
       },"secondary","content-copy");
       copy.setAttribute("aria-label",t("copy")+" · "+names[kind]+" · "+url.host);
-      actions.append(copy);
-      if (kind==="custom" || custom) {
+      if (!section.addressesOnly) actions.append(copy);
+      if ((kind==="custom" || custom) && !section.hash) {
         actions.append(btn(t("remove_link"),async()=>{
           if (confirm(t("confirm_remove_link",{origin})) && await this.api({op:"remove_origin",origin}))
             await this.list(t("link_removed"));
@@ -215,10 +231,11 @@ class ShareAdmin extends HTMLElement {
       section.append(row);
     }
   }
-  guestLinks(section, origins) {
+  guestLinks(section, origins, addressesOnly) {
     const {t}=this.labels;
     section.querySelector("h2").prepend(icon("link-variant"));
     const rows=node("div","","guest-rows");
+    rows.addressesOnly=addressesOnly;
     this.renderLinks(rows,origins);
     section.append(rows);
     const details=node("details","");
@@ -257,6 +274,8 @@ class ShareAdmin extends HTMLElement {
             <label>${t("password")}<input name="password" type="password" minlength="12" maxlength="256" placeholder="${t("password_hint")}" autocomplete="new-password"></label>
           </div>
           <label class="tick"><input name="active" type="checkbox">${t("active")}</label>
+          <label class="tick"><input name="personal" type="checkbox">${t("personal")}</label>
+          <p class="muted">${t("personal_help")}</p>
         </section>
         <section class="card">
           <h2>${t("access_times")}</h2>
@@ -290,6 +309,7 @@ class ShareAdmin extends HTMLElement {
     fields.password.required = !user;
     if (user) fields.password.placeholder = t("keep_password");
     fields.active.checked = user?.active ?? true;
+    fields.personal.checked = !user || !!user.key;
     fields.minutes.value = user?.minutes ?? 60;
     fields.permanent.checked = user?.permanent === true;
     fields.permanent.onchange = () => { fields.minutes.disabled = fields.permanent.checked; };
@@ -458,11 +478,12 @@ class ShareAdmin extends HTMLElement {
         return;
       }
       const body = {op:"save",version:user?.version, ...Object.fromEntries(new FormData(form)),
-        minutes:Number(fields.minutes.value)||60,permanent:fields.permanent.checked,active:fields.active.checked,days:[...selected].sort(),
+        minutes:Number(fields.minutes.value)||60,permanent:fields.permanent.checked,active:fields.active.checked,personal:fields.personal.checked,days:[...selected].sort(),
         grants:Object.fromEntries([...grants].map(([key,g])=>[key,{...(g.tabs?{tabs:[...g.tabs]}:{whole:true}),native:g.native,fp2:!!g.fp2,history:g.history,statistics:g.statistics,camera:g.camera,control:g.control,details:g.details,edit:g.edit,attributes:Object.fromEntries([...g.ids].filter(id=>g.attributes[id].size).map(id=>[id,[...g.attributes[id]]])),entities:[...g.ids]}]))};
       const submit = form.querySelector("[type=submit]");
       submit.disabled = true;
-      if (await this.api(body)) await this.list(!body.active ? t("inactive") : user ? t("saved") : t("created"));
+      if (await this.api(body)) await this.list(!body.active ? t("inactive") : user ? t("saved") : t("created"),
+        user?.key ? "" : body.username.trim().toLowerCase());
       submit.disabled = false;
     };
     this.root.querySelector(".page").scrollTop = 0;
