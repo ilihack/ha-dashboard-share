@@ -55,7 +55,7 @@ Die Linkliste ist nur für Administratoren sichtbar. Hinzufügen und Entfernen �
 
 Über **☰** unten rechts wechseln Gäste das Dashboard oder melden sich ab. Unter **Dashboard Share → Bearbeiten** kannst du weitere Dashboards zum Konto hinzufügen. **Sperren** beendet aktive Sitzungen sofort. Zum Entsperren wähle **Bearbeiten → Konto aktiviert → Speichern**. Ist ein persönlicher Link in falsche Hände geraten, wähle **Neuen Link erzeugen**. Der alte funktioniert dann nicht mehr. Bestehende Konten behalten ihre bisherige Anmeldung, bis du unter **Bearbeiten** auf den persönlichen Link umstellst.
 
-Bei jedem Konto siehst du die offenen Sitzungen, die letzte Anmeldung und falsche Kennwörter der letzten 24 Stunden. Ein Neustart von Home Assistant setzt diese Angaben zurück. **Überall abmelden** beendet alle Sitzungen. Nach zehn falschen Kennwörtern benachrichtigt dich Home Assistant. Jede Anmeldung löst das Ereignis `dashboard_share_sign_in` mit dem Benutzernamen in `username` aus, etwa für eine Automation, die dir eine Nachricht schickt.
+Bei jedem Konto siehst du die offenen Sitzungen, die letzte Anmeldung und falsche Kennwörter der letzten 24 Stunden. Ein Neustart von Home Assistant setzt diese Angaben zurück. **Überall abmelden** beendet alle Sitzungen und vergisst gemerkte Geräte. Nach zehn falschen Kennwörtern benachrichtigt dich Home Assistant. Jede Anmeldung mit Kennwort löst das Ereignis `dashboard_share_sign_in` mit dem Benutzernamen in `username` aus, etwa für eine Automation, die dir eine Nachricht schickt.
 
 **Update von 0.1.0**
 
@@ -92,7 +92,9 @@ Das Original-Layout bedeutet keine uneingeschränkte HA-Sitzung. Dashboard Share
 
 Die Zeitzone von Home Assistant gilt. Leere Datumsfelder lassen die jeweilige Grenze offen. Zwei leere Zeitfelder bedeuten ganztägig. Der Anfang ist eingeschlossen, das Ende ausgeschlossen. Freitag 22:00 bis 06:00 läuft bis Samstagmorgen, sofern Freitag nicht zugleich das letzte erlaubte Datum ist. In diesem Fall endet der Zugriff um Mitternacht.
 
-Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle vier Sekunden an. Eine Sitzung dauert maximal 1–1.440 Minuten gemäß Einstellung. Sperren, Ändern oder Löschen des Kontos beendet Sitzungen. Schon übertragene Daten können auf dem Endgerät verbleiben. Das Entfernen der Integration löscht die Konten. Bei einem Netzaussetzer bleibt die Ansicht stehen und verbindet sich von selbst wieder. Nach dem Neuladen der Gastseite oder einem Neustart von Home Assistant ist eine neue Anmeldung nötig.
+Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle vier Sekunden an. Eine Sitzung dauert maximal 1–1.440 Minuten gemäß Einstellung. Sperren, Ändern oder Löschen des Kontos beendet Sitzungen. Schon übertragene Daten können auf dem Endgerät verbleiben. Das Entfernen der Integration löscht die Konten. Bei einem Netzaussetzer bleibt die Ansicht stehen und verbindet sich von selbst wieder. Nach dem Neuladen der Gastseite oder einem Neustart von Home Assistant ist eine neue Anmeldung nötig, außer auf gemerkten Geräten.
+
+Mit **Angemeldet bleiben erlauben** kann ein Gast sein Gerät merken lassen, bis zu zehn je Konto. Der Schlüssel dafür liegt in einem Cookie, das Skripte nicht lesen können. Home Assistant speichert nur seinen Hash. Gemerkte Geräte verlieren den Zugang mit einem neuen Kennwort oder Link, durch **Sperren** oder **Überall abmelden**, wenn der Gast sich abmeldet und nach 90 Tagen ohne Nutzung. Zugriffszeiten gelten auch für sie. Ein Tablet an der Wand meldet sich von selbst wieder an, sobald die nächste beginnt.
 
 Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang, ein separates Browserprofil ohne angemeldeten HA-Benutzer und individuelle Gastkennwörter. Bereits vorhandene Home-Assistant-Konten behalten ihre eigenen Zugriffsrechte. Die Integration speichert Kennwörter als scrypt-Hash mit individuellem Salt und hält Sitzungstokens im Arbeitsspeicher. Über einen persönlichen Link sind zehn Anmeldeversuche pro Minute möglich. Konten ohne ihn teilen sich sechs Versuche je Adresse (IPv6: je /64-Netz) und 40 insgesamt pro Minute, einschließlich erfolgreicher Anmeldungen.
 
@@ -147,7 +149,7 @@ Only administrators see the link list. Adding or removing URLs does not change r
 
 Guests can switch dashboards or sign out using **☰** at the bottom right. Use **Dashboard Share → Edit** to add dashboards to an existing account. **Disable** ends active sessions immediately. To restore access, choose **Edit → Account enabled → Save**. If a personal link got into the wrong hands, select **Create new link**. The old one stops working. Existing accounts keep their previous sign-in until you switch them to a personal link under **Edit**.
 
-Each account shows its open sessions, the last sign-in and wrong passwords of the last 24 hours. Restarting Home Assistant resets these figures. **Sign out everywhere** ends all sessions. After ten wrong passwords, Home Assistant notifies you. Every sign-in fires the event `dashboard_share_sign_in` with the account name in `username`, for example for an automation that sends you a message.
+Each account shows its open sessions, the last sign-in and wrong passwords of the last 24 hours. Restarting Home Assistant resets these figures. **Sign out everywhere** ends all sessions and forgets remembered devices. After ten wrong passwords, Home Assistant notifies you. Every sign-in with a password fires the event `dashboard_share_sign_in` with the account name in `username`, for example for an automation that sends you a message.
 
 **Upgrading from 0.1.0**
 
@@ -184,7 +186,9 @@ The original layout runs with a restricted guest data connection. Dashboard Shar
 
 Home Assistant's time zone applies. Blank dates leave the corresponding boundary open. Two blank time fields mean all day. Start times are inclusive and end times exclusive. Friday 22:00 to 06:00 extends into Saturday morning unless Friday is the last permitted date. In that case access ends at midnight.
 
-The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. When the network fails, the page stays open and reconnects on its own. After refreshing the guest page or restarting Home Assistant, guests need to sign in again.
+The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. When the network fails, the page stays open and reconnects on its own. After refreshing the guest page or restarting Home Assistant, guests need to sign in again, except on remembered devices.
+
+With **Allow staying signed in**, guests can have up to ten devices per account remembered. The key is kept in a cookie that scripts cannot read. Home Assistant stores only its hash. Remembered devices lose access with a new password or link, through **Disable** or **Sign out everywhere**, when the guest signs out and after 90 days without use. Access times apply to them as well. A tablet on the wall signs in again by itself once the next one begins.
 
 Use HTTPS or a trusted VPN, a dedicated browser profile without a signed-in HA account and individual guest passwords. Existing HA accounts retain their own access. Passwords are hashed with scrypt and a unique salt. Session tokens are kept in memory. A personal link allows ten sign-in attempts per minute. Accounts without one share six attempts per address (IPv6: per /64 network) and 40 overall per minute, including successful attempts.
 

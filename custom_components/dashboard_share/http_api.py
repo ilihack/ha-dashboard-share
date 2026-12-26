@@ -10,10 +10,11 @@ from pathlib import Path
 
 from aiohttp import web
 
-from .access import Denied, check
+from .access import DEVICE_DAYS, Denied, check
 from .i18n import translate
 
 BASE = "/api/dashboard_share"
+COOKIE = "dashboard_share_device"
 HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
@@ -71,6 +72,20 @@ def reject_constant(_value):
     raise ValueError("Non-finite JSON value")
 
 
+def remember(request, response, device):
+    """Keep the key of a remembered device where no script can read it."""
+    response.set_cookie(
+        COOKIE,
+        device,
+        max_age=DEVICE_DAYS * 86400 if device else 0,
+        path=BASE + "/session",
+        httponly=True,
+        samesite="Strict",
+        # The page knows better than Home Assistant whether a proxy adds encryption.
+        secure=not request.headers.get("Origin", "").startswith("http:"),
+    )
+
+
 RUNNING = set()
 
 
@@ -123,16 +138,24 @@ async def respond(request, service, catalogs, *, admin=False):
             raise Denied("invalid_json", 400) from err
         check(isinstance(data, dict))
         lang = data.get("lang")
+        device = None
         if admin:
             result = await unbroken(service.admin(data))
         else:
             work = service.guest(
-                data, request.headers.get("X-Guest-Session", ""), request.remote
+                data,
+                request.headers.get("X-Guest-Session", ""),
+                request.remote,
+                request.cookies.get(COOKIE, ""),
             )
-            if data.get("op") in ("login", "logout"):
+            if data.get("op") in ("login", "resume", "logout"):
                 work = unbroken(work)
             result = await work
-        return web.json_response(result, headers=HEADERS, dumps=encode_response)
+            device = result.pop("device", None)
+        response = web.json_response(result, headers=HEADERS, dumps=encode_response)
+        if device is not None:
+            remember(request, response, device)
+        return response
     except Denied as err:
         return web.json_response(
             {

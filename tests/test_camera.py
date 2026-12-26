@@ -354,6 +354,17 @@ class CameraTests(unittest.IsolatedAsyncioTestCase):
             await self.refused()
             self.assertIn(TEMP, (await self.call("update"))["states"])
 
+    async def test_live_view_ends_with_a_session_that_makes_room(self):
+        self.token = await self.sign_in({"remember": True}, camera=True)
+        data = {"username": "guest-2", "password": PASSWORD, "remember": True}
+        answer = await self.s.guest({"op": "login", **data}, "", "other")
+        session = await self.start()
+        # Twenty sessions fit, and there are two already.
+        for _ in range(19):
+            self.assertEqual(self.s.source.running, {session})
+            await self.s.guest({"op": "resume"}, "", "other", answer["device"])
+        self.assertFalse(self.s.source.running)
+
     async def test_talking_requires_control(self):
         offer = "v=0\r\nm=audio 9 X 8\r\na=sendrecv\r\nm=video 9 X 96\r\na=recvonly\r\n"
         local = f"a={CANDIDATE.format('192.168.1.2')}\r\n"

@@ -161,6 +161,57 @@ async def check_connection(source, guest, frame):
     )
 
 
+async def check_remembered_device(service, guest, frame):
+    """Neither a restart nor a new page asks for the password again."""
+    tile = frame.locator("hui-tile-card")
+    await frame.get_by_role("tab", name="Wohnbereich").click()
+    await expect(tile).to_be_visible()
+    service.sessions.tokens.clear()
+    service.source.states["sensor.room"].state = "18.5"
+    await expect(frame.get_by_text("18,5", exact=False).first).to_be_visible(
+        timeout=9000
+    )
+    await guest.reload()
+    await expect(tile).to_be_visible(timeout=18000)
+    await expect(guest.locator("#login")).to_be_hidden()
+    await check_access_time(service, guest, frame, tile)
+    # Without a network, the server hears later that this device signed out.
+    await guest.context.set_offline(True)
+    await guest.locator("#options").click()
+    await guest.get_by_text("Abmelden").click()
+    await expect(guest.locator("#login")).to_be_visible()
+    await expect(guest.get_by_text("Verbindung unterbrochen.")).to_be_visible()
+    await guest.context.set_offline(False)
+    assert service.accounts["gast"]["devices"]
+    await guest.reload()
+    await expect(guest.locator("#login")).to_be_visible()
+    assert not service.accounts["gast"]["devices"]
+    await guest.reload()
+    await expect(guest.locator("#login")).to_be_visible()
+
+
+async def check_access_time(service, guest, frame, tile):
+    """A tablet on the wall goes on by itself when its next access time begins."""
+
+    async def hurry(route):
+        response = await route.fetch()
+        text = (await response.text()).replace("300000", "1000")
+        await route.fulfill(response=response, body=text)
+
+    await guest.route("**/guest.js", hurry)
+    await guest.reload()
+    await expect(tile).to_be_visible(timeout=18000)
+    # An action notices the end before the next regular update.
+    service.accounts["gast"]["first"] = "2030-01-01"
+    await frame.get_by_role("switch").first.press("Space")
+    await expect(guest.locator("#login")).to_be_visible(timeout=2000)
+    await asyncio.sleep(2)
+    await expect(tile).to_have_count(0)
+    service.accounts["gast"]["first"] = ""
+    await expect(tile).to_be_visible(timeout=18000)
+    await guest.unroute("**/guest.js")
+
+
 async def check_failing_device(source, frame, errors):
     """Name a failure where Home Assistant does. The guest stays signed in."""
     control = source.control
@@ -320,6 +371,7 @@ async def main():
         await page.get_by_text("Schalten und Lichtsteuerung", exact=False).click()
         await page.get_by_text("Kameras mit Bild", exact=False).click()
         await page.get_by_text("Monats- und Jahreswerte", exact=False).click()
+        await page.get_by_text("Angemeldet bleiben erlauben").click()
         await page.locator("select").select_option("original")
         await page.get_by_text("Entitäten anklickbar", exact=False).click()
         await check_save_position(page)
@@ -412,6 +464,7 @@ async def main():
             await expect(guest.locator("[name=username]")).to_have_value("gast")
             await expect(guest.locator("[name=username]")).not_to_be_editable()
             await guest.locator("[name=password]").fill(PASSWORD)
+            await guest.locator("[name=remember]").check()
             await guest.get_by_text(
                 "Anmelden" if locale == "de" else "Sign in", exact=True
             ).click()
@@ -473,11 +526,14 @@ async def main():
         await check_reads(service.source, guest)
         await check_cameras(service.source, page, guest, frame)
         await page.reload()
-        await expect(page.get_by_text("Offene Sitzungen: 1 · Letzte")).to_be_visible()
+        await expect(
+            page.get_by_text("Offene Sitzungen: 1 · Gemerkte Geräte: 1 · Letzte")
+        ).to_be_visible()
         assert BASE + "/guest" in guest.url
         await guest.locator("#options").click()
         await expect(guest.get_by_text("Umbenennen")).to_be_visible()
-        await guest.get_by_text("Abmelden").click()
+        await guest.locator("#close").click()
+        await check_remembered_device(service, guest, frame)
         await page.goto(str(server.make_url("/?zz")))
         await page.get_by_role("button", name="Edit", exact=True).click()
         await page.get_by_role(

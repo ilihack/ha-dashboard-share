@@ -64,10 +64,11 @@ async def check_routes(hass, credentials):
                 assert "digest" not in await response.text()
         async with client.post(
             base + "/session",
-            json={"op": "login", **credentials},
+            json={"op": "login", "remember": True, **credentials},
         ) as response:
             assert response.status == 200, response.status
             guest = (await response.json())["token"]
+            device = response.cookies["dashboard_share_device"].value
         async with client.post(
             base + "/session",
             json={"op": "read", "board": "storage:test"},
@@ -86,6 +87,7 @@ async def check_routes(hass, credentials):
         async with client.get("http://127.0.0.1:8123" + config["app"]) as response:
             assert response.status == 200, response.status
         print("HTTP guest login, live state, admin and non-admin passed.")
+        return device
 
 
 class TestCamera(Camera):
@@ -361,6 +363,7 @@ async def run(folder):
                 "username": "gast",
                 "password": password,
                 "personal": True,
+                "remember": True,
                 "active": True,
                 "minutes": 10,
                 "first": "",
@@ -395,7 +398,7 @@ async def run(folder):
         credentials = {"username": "gast", "password": password, "key": key}
         signed_in = []
         hass.bus.async_listen("dashboard_share_sign_in", signed_in.append)
-        await check_routes(hass, credentials)
+        device = await check_routes(hass, credentials)
         assert signed_in[0].data == {"username": "gast"}, signed_in
         service.source.warn("gast")
         notes = _async_get_or_create_notifications(hass)
@@ -471,6 +474,8 @@ async def run(folder):
             "origins"
         ]
         assert not entry.runtime_data.sessions.tokens
+        data = await entry.runtime_data.guest({"op": "resume"}, "", None, device)
+        assert data["token"] in entry.runtime_data.sessions.tokens
         await hass.config_entries.async_remove(entry.entry_id)
         assert not hass.config_entries.async_loaded_entries("dashboard_share")
         async with ClientSession() as client:

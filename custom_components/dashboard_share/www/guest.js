@@ -1,7 +1,7 @@
 import {language,translator,languages} from "./language.js";
 const $=s=>document.querySelector(s);
 const login=$("#login"), dashboard=$("#dashboard"), notice=$("#notice"), menu=$("dialog");
-let token="", current="", serial=0, timer, live, t;
+let token="", account="", current="", serial=0, timer, live, t;
 for (const [code,name] of languages) $("#lang").add(new Option(name,code));
 // A personal link carries the name and a secret behind the "#". Browsers keep that
 // part to themselves, so it never shows up in the logs of a server or proxy.
@@ -24,6 +24,7 @@ function localize(locale) {
   $("#guest-help").textContent=t("guest_help");
   $("label span").textContent=t("username");
   $("label:nth-of-type(2) span").textContent=t("password");
+  $("label:nth-of-type(3) span").textContent=t("remember_me");
   $("#login button").textContent=t("sign_in");
   $("#logout").textContent=t("sign_out");
   notice.textContent="";
@@ -40,7 +41,7 @@ function leave() {
 }
 function reset(message="") {
   leave();
-  token=current="";
+  token=account=current="";
   delete window.dashboardShare;
   live=panel=null;
   wake();
@@ -53,6 +54,7 @@ function reset(message="") {
   $("main").hidden=$("header").hidden=false;
   login.reset();
   notice.textContent=message;
+  later();
 }
 function button(text,fn) {
   const el=document.createElement("button");
@@ -65,15 +67,17 @@ function report() {
 }
 const reads=["history","forecast","statistics"];
 // Return the answer, or throw an error that names the reason in the guest's language.
-async function request(op, body={}) {
+async function request(op, body={}, sent=token) {
   const seq=serial, long=reads.includes(op);
   const limit=AbortSignal.timeout(long?60000:15000);
   let response, data;
   try {
     response=await fetch("/api/dashboard_share/session", {
-      method:"POST",keepalive:op==="logout",credentials:"omit",cache:"no-store",
+      method:"POST",keepalive:op==="logout",cache:"no-store",
+      // Only these requests exchange the key of a remembered device.
+      credentials:["login","resume","logout"].includes(op)?"same-origin":"omit",
       signal:long && AbortSignal.any?.([limit,leaving.signal]) || limit,
-      headers:{"Content-Type":"application/json","X-Guest-Session":token},
+      headers:{"Content-Type":"application/json","X-Guest-Session":sent},
       body:JSON.stringify({...body,op,lang:$("#lang").value,board:current,revision:body.revision??live?.revision})
     });
     data=await response.json();
@@ -85,11 +89,26 @@ async function request(op, body={}) {
     data={code:slow?"slow":"offline",message:t("disconnected")};
   }
   const error=Object.assign(new Error(data.message||t("denied")),{code:data.code});
+  if (seq===serial && sent && error.code==="expired" && op!=="logout" && op!=="resume") {
+    const renewed=sent!==token || await renew();
+    if (seq===serial && renewed) return request(op,body);
+    if (seq===serial) reset(error.message);
+  } else if (seq===serial && live && error.code==="offline") online(false);
   if (seq!==serial) error.code="closed";
-  else if (token && error.code==="expired") reset(error.message);
-  else if (live && error.code==="offline") online(false);
   throw error;
 }
+// Sessions end after a while and with every restart. A remembered device goes on, but
+// never as another account than the one that signed in.
+let renewal;
+async function resume() {
+  const data=await request("resume",{username:account||login.elements.username.defaultValue});
+  token=data.token;
+  account=data.username;
+}
+const renew=()=>renewal??=resume().then(()=>true,error=>{
+  if (error.code==="expired" || error.code==="login_failed") return false;
+  throw error;
+}).finally(()=>{renewal=null});
 // Phones lose their network and Home Assistant restarts. Keep the page meanwhile.
 let connected=true, pause=0, panel;
 const waiting=[];
@@ -155,7 +174,19 @@ async function read(op, args) {
 const operations=Object.fromEntries([...reads.map(op=>[op,read]),
   ...["info","config","offer","candidate","events","close"].map(op=>["camera_"+op,request])]);
 const tell=error=>{$("#status").textContent=error.message};
-$("#logout").onclick=()=>{request("logout").catch(()=>{});reset()};
+// Only the server can delete the key of this device. Without a network, tell it later.
+const debt="dashboard_share_sign_out";
+const owes=()=>{try { return !!localStorage.getItem(debt); } catch { return false; }};
+async function signOut(session="") {
+  try { localStorage.setItem(debt,"1"); } catch { /* Storage is blocked. */ }
+  await request("logout",{forget:true},session);
+  try { localStorage.removeItem(debt); } catch { /* Storage is blocked. */ }
+}
+$("#logout").onclick=()=>{
+  const session=token;
+  reset();
+  signOut(session).catch(error=>{if (error.code!=="closed") notice.textContent=error.message});
+};
 $("#close").onclick=()=>menu.close();
 $("#options").onclick=()=>{
   menu.showModal();
@@ -188,13 +219,12 @@ login.onsubmit=async ev=>{
   ev.preventDefault();
   const btn=login.querySelector("button");
   btn.disabled=true;
-  const credentials={...Object.fromEntries(new FormData(login)),key};
+  const credentials={...Object.fromEntries(new FormData(login)),key,remember:login.elements.remember.checked};
   try {
+    if (owes()) await signOut();
     token=(await request("login",credentials)).token;
-    const entries=Object.entries((await request("list")).boards);
-    if(!entries.length) return reset(t("no_shares"));
-    $("nav").replaceChildren(...entries.map(([key,title])=>button(title,()=>select(key))));
-    await select(entries[0][0]);
+    account=credentials.username.trim().toLowerCase();
+    await enter();
   } catch (error) {
     if (error.code!=="closed") notice.textContent=error.message;
   } finally {
@@ -202,6 +232,29 @@ login.onsubmit=async ev=>{
     login.reset();
   }
 };
+async function enter() {
+  const entries=Object.entries((await request("list")).boards);
+  if(!entries.length) return reset(t("no_shares"));
+  $("nav").replaceChildren(...entries.map(([key,title])=>button(title,()=>select(key))));
+  await select(entries[0][0]);
+}
+// Ask for a password only if the browser does not hold the key of a remembered device.
+function start() {
+  clearTimeout(timer);
+  login.hidden=true;
+  (owes() ? signOut() : resume().then(enter)).catch(error=>{
+    if (error.code==="closed") return;
+    if (!["expired","login_failed"].includes(error.code)) notice.textContent=error.message;
+    later();
+  }).finally(()=>{login.hidden=false});
+}
+// A tablet on the wall goes on by itself when its next access time begins.
+function later() {
+  clearTimeout(timer);
+  timer=setTimeout(()=>login.contains(document.activeElement)?later():start(),300000);
+}
+start();
+window.addEventListener("pageshow",ev=>{if(ev.persisted) start()});
 async function select(key) {
   const seq=leave();
   current=key;

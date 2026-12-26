@@ -11,6 +11,9 @@ from collections import defaultdict, deque
 from datetime import date, datetime, timedelta
 from ipaddress import ip_address, ip_network
 
+DEVICES = 10
+DEVICE_DAYS = 90
+
 
 class Denied(Exception):
     """Expected, safe-to-display request failure."""
@@ -50,6 +53,20 @@ def invited(account, key):
     return hmac.compare_digest(account["key"].encode(), key.encode())
 
 
+def fingerprint(device):
+    """Store no key that would sign in a device. A cookie can hold any bytes."""
+    return hashlib.sha256(device.encode(errors="replace")).hexdigest()
+
+
+def remembered(account, today):
+    """Return the devices that may skip the password, last used first."""
+    if account.get("remember") is not True:
+        return {}
+    since = (today - timedelta(days=DEVICE_DAYS)).isoformat()
+    used = sorted(account.get("devices", {}).items(), key=lambda d: d[1], reverse=True)
+    return {device: day for device, day in used[:DEVICES] if day > since}
+
+
 def network(remote):
     """Count a whole IPv6 connection as one visitor. It owns 2**64 addresses."""
     try:
@@ -72,6 +89,8 @@ def validate_rules(data):
     minutes = data.get("minutes")
     permanent = data.get("permanent", False)
     check(type(permanent) is bool, "invalid_duration")
+    remember = data.get("remember", False)
+    check(type(remember) is bool)
     check(
         type(minutes) is int and 1 <= minutes <= 1440,
         "invalid_duration",
@@ -107,6 +126,7 @@ def validate_rules(data):
         "active": active,
         "minutes": minutes,
         "permanent": permanent,
+        "remember": remember,
         "days": days,
         "first": first,
         "last": last,
@@ -187,13 +207,16 @@ class Sessions:
             self.attempts[key].append(now)
 
     def issue(self, account, now, digest):
-        allowed = window(account, now) if account else None
         expected = account["password"] if account else self.dummy
         correct = hmac.compare_digest(expected["digest"], digest["digest"])
-        stamp = time.monotonic()
         if account and not correct:
-            self.wrong[account["username"]].append(stamp)
-        check(correct and allowed, "login_failed", 403)
+            self.wrong[account["username"]].append(time.monotonic())
+        check(correct and account, "login_failed", 403)
+        return self.start(account, now)
+
+    def start(self, account, now):
+        allowed = window(account, now)
+        check(allowed, "login_failed", 403)
         # Sessions without a time limit would pile up. Drop the oldest ones.
         mine = self.of(account["username"])
         for old in mine[: max(0, len(mine) - self.LIMIT + 1)]:
@@ -204,7 +227,7 @@ class Sessions:
             account["username"],
             None
             if account.get("permanent") is True
-            else stamp + account["minutes"] * 60,
+            else time.monotonic() + account["minutes"] * 60,
             allowed,
         )
         return token

@@ -162,6 +162,7 @@ class ShareAdmin extends HTMLElement {
       const latest = user.latest && new Date(user.latest)
         .toLocaleString(this.locale,{dateStyle:"medium",timeStyle:"short",timeZone:this.zone});
       const usage = node("p",[t("devices",{count:user.signed_in}),
+        user.remember ? t("remembered",{count:user.remembered}) : "",
         latest ? t("latest_sign_in",{time:latest}) : ""].filter(Boolean).join(" · "),"muted");
       usage.prepend(icon("devices"));
       row.append(usage);
@@ -186,7 +187,7 @@ class ShareAdmin extends HTMLElement {
         row.append(details);
       }
       actions.append(btn(t("edit"),()=>this.form(user),"secondary","pencil-outline"));
-      if (user.signed_in) actions.append(btn(t("sign_out_all"),()=>change("sign_out"),"secondary","logout"));
+      if (user.signed_in || user.remembered) actions.append(btn(t("sign_out_all"),()=>change("sign_out"),"secondary","logout"));
       if (user.active) actions.append(btn(t("disable"),()=>change("disable"),"secondary","lock-outline"));
       actions.append(btn(t("delete"),()=>change("delete"),"danger","delete-outline"));
       row.append(actions);
@@ -303,6 +304,8 @@ class ShareAdmin extends HTMLElement {
           <div class="actions days"></div>
           <label>${t("duration")}<input type="number" name="minutes" min="1" max="1440" required></label>
           <label><input type="checkbox" name="permanent"> ${t("permanent")}</label>
+          <label class="tick"><input type="checkbox" name="remember">${t("remember")}</label>
+          <p class="muted">${t("remember_help")}</p>
         </section>
         <h2>${t("permissions")}</h2>
         <p>${t("choose")}</p><p class="disclosure">${t("disclosure")}</p>
@@ -331,6 +334,7 @@ class ShareAdmin extends HTMLElement {
     fields.personal.checked = !user || !!user.key;
     fields.minutes.value = user?.minutes ?? 60;
     fields.permanent.checked = user?.permanent === true;
+    fields.remember.checked = user?.remember === true;
     fields.permanent.onchange = () => { fields.minutes.disabled = fields.permanent.checked; };
     fields.permanent.onchange();
     const selected = new Set(user?.days || [0,1,2,3,4,5,6]);
@@ -497,7 +501,7 @@ class ShareAdmin extends HTMLElement {
         return;
       }
       const body = {op:"save",version:user?.version, ...Object.fromEntries(new FormData(form)),
-        minutes:Number(fields.minutes.value)||60,permanent:fields.permanent.checked,active:fields.active.checked,personal:fields.personal.checked,days:[...selected].sort(),
+        minutes:Number(fields.minutes.value)||60,permanent:fields.permanent.checked,active:fields.active.checked,personal:fields.personal.checked,remember:fields.remember.checked,days:[...selected].sort(),
         grants:Object.fromEntries([...grants].map(([key,g])=>[key,{...(g.tabs?{tabs:[...g.tabs]}:{whole:true}),native:g.native,fp2:!!g.fp2,history:g.history,statistics:g.statistics,camera:g.camera,control:g.control,details:g.details,edit:g.edit,attributes:Object.fromEntries([...g.ids].filter(id=>g.attributes[id].size).map(id=>[id,[...g.attributes[id]]])),entities:[...g.ids]}]))};
       const submit = form.querySelector("[type=submit]");
       submit.disabled = true;

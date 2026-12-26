@@ -13,8 +13,10 @@ from .access import (
     Denied,
     Sessions,
     check,
+    fingerprint,
     invited,
     password_hash,
+    remembered,
     string,
     validate_rules,
 )
@@ -62,7 +64,7 @@ class Service:
             return await self.executor(password_hash, password, salt)
 
     async def commit(self, user, account, revoke=True):
-        check(self.running, status=503)
+        check(self.running, "inactive", 503)
         updated = self.accounts.copy()
         if account is None:
             del updated[user]
@@ -92,7 +94,7 @@ class Service:
         if len(password.strip()) >= 12:
             hashed = await self.hash(password, trusted=True)
         async with self.lock:
-            check(self.running, status=503)
+            check(self.running, "inactive", 503)
             if op in ("add_origin", "remove_origin"):
                 return links.change_origin(self.source, data, extra)
             if op == "origins":
@@ -104,8 +106,9 @@ class Service:
                     "origins": links.list_origins(self.source, extra),
                     "zone": str(self.now().tzinfo),
                     "users": [
-                        {k: v for k, v in a.items() if k != "password"}
+                        {k: v for k, v in a.items() if k not in ("password", "devices")}
                         | self.sessions.overview(name)
+                        | {"remembered": len(remembered(a, self.now().date()))}
                         for name, a in self.accounts.items()
                     ],
                 }
@@ -155,18 +158,13 @@ class Service:
                     "entry_changed",
                     409,
                 )
-                if op == "sign_out":
-                    self.revoke(user)
-                    return {}
                 change = {
                     "disable": {"active": False},
                     "renew_link": {"key": secrets.token_hex(16)},
                 }.get(op, {})
+                change |= {"devices": {}, "version": secrets.token_hex(12)}
                 await self.commit(
-                    user,
-                    None
-                    if op == "delete"
-                    else {**existing, **change, "version": secrets.token_hex(12)},
+                    user, None if op == "delete" else {**existing, **change}
                 )
                 return {}
             check(op == "save")
@@ -216,6 +214,15 @@ class Service:
             check(type(personal) is bool)
             if personal:
                 account["key"] = (existing or {}).get("key") or secrets.token_hex(16)
+            # A new password or link also locks out devices that skip the password.
+            if (
+                existing
+                and not password
+                and account["active"]
+                and account["remember"]
+                and account.get("key") == existing.get("key")
+            ):
+                account["devices"] = remembered(existing, self.now().date())
             account["version"] = secrets.token_hex(12)
             await self.commit(user, account)
             return {}
@@ -240,7 +247,12 @@ class Service:
             self.sessions.throttle(remote)
         saved = account["password"] if account else self.sessions.dummy
         digest = await self.hash(password, saved["salt"], bool(account and personal))
-        check(self.running and found is self.accounts.get(user), "login_failed", 403)
+        current = self.accounts.get(user) or {}
+        check(
+            self.running and current.get("version") == (found or {}).get("version"),
+            "login_failed",
+            403,
+        )
         try:
             token = self.sessions.issue(account, self.now(), digest)
         except Denied:
@@ -249,10 +261,59 @@ class Service:
             raise
         self.live.prune(self.sessions.tokens)
         self.source.fire("sign_in", {"username": user})
-        return {"token": token}
+        if data.get("remember") is not True or account.get("remember") is not True:
+            return {"token": token}
+        device = secrets.token_urlsafe(32)
+        async with self.lock:
+            self.authorized(token)
+            await self.use(user, fingerprint(device))
+        return {"token": token, "device": device}
+
+    async def use(self, user, device, forget=False):
+        """Note when a remembered device was last used, at most once a day."""
+        account = self.accounts[user]
+        today = self.now().date()
+        devices = {k: v for k, v in remembered(account, today).items() if k != device}
+        if not forget:
+            devices = {device: today.isoformat(), **devices}
+        if devices != account.get("devices"):
+            await self.commit(user, {**account, "devices": devices}, revoke=False)
+
+    def owner(self, device):
+        """Find the account that remembers a device."""
+        today = self.now().date()
+        for user, account in self.accounts.items():
+            if device and fingerprint(device) in remembered(account, today):
+                return user
+        return None
+
+    async def resume(self, data, device):
+        """Sign in a remembered device without its password."""
+        async with self.lock:
+            check(self.running, "inactive", 503)
+            user = self.owner(device)
+            # A personal link names its account. Do not open another one instead.
+            check(user and data.get("username") in (None, "", user), "expired", 403)
+            token = self.sessions.start(self.accounts[user], self.now())
+            self.live.prune(self.sessions.tokens)
+            await self.use(user, fingerprint(device))
+        return {"token": token, "device": device, "username": user}
+
+    async def logout(self, data, token, device):
+        name = self.sessions.tokens.pop(token, ("",))[0]
+        self.live.prune(self.sessions.tokens)
+        if data.get("forget") is not True:
+            return {}
+        async with self.lock:
+            if self.running and (user := self.owner(device)):
+                # The browser may remember another account than the one signing out.
+                if name not in ("", user):
+                    return {}
+                await self.use(user, fingerprint(device), forget=True)
+        return {"device": ""}
 
     def authorized(self, token):
-        check(self.running, status=503)
+        check(self.running, "inactive", 503)
         try:
             return self.sessions.authorize(token, self.accounts, self.now())
         except Denied:
@@ -412,14 +473,14 @@ class Service:
             await self.source.camera_candidate(eid, session, candidate)
         return {}
 
-    async def guest(self, data, token, remote):
+    async def guest(self, data, token, remote, device=""):
         op = data.get("op")
         if op == "login":
             return await self.login(data, remote)
+        if op == "resume":
+            return await self.resume(data, device)
         if op == "logout":
-            self.sessions.tokens.pop(token, None)
-            self.live.prune(self.sessions.tokens)
-            return {}
+            return await self.logout(data, token, device)
         self.requests.spend(self.authorized(token)["username"])
         if op in ("statistics", "history", "forecast", "control"):
             return await getattr(self, op)(data, token)
