@@ -259,8 +259,12 @@ function later() {
 }
 start();
 window.addEventListener("pageshow",ev=>{if(ev.persisted) start()});
+let place="";
 async function select(key) {
   const seq=leave();
+  // Stay on the open tab when the same dashboard loads again after a change.
+  if (key!==current) place="";
+  else if (panel) place=$("#mount iframe").contentWindow.location.pathname;
   current=key;
   live=panel=null;
   connected=true;
@@ -283,7 +287,7 @@ async function select(key) {
   frame.title=live.title;
   window.dashboardShare=win=>{
     if(win!==frame.contentWindow||seq!==serial) throw Error("Expired");
-    return {fetchData:(op,args)=>operations[op](op,args),initial:structuredClone(live),locale:$("#lang").value,
+    return {fetchData:(op,args)=>operations[op](op,args),initial:{...structuredClone(live),place},locale:$("#lang").value,
       service:act,subscribe:listener=>{panel=listener},refresh:soon,report};
   };
   frame.src="/api/dashboard_share/panel.html";

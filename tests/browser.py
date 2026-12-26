@@ -173,9 +173,9 @@ async def check_templates(service, frame):
     raw = frame.get_by_text("Signed in as {{ user }}")
     await expect(raw).to_be_visible()
     service.accounts["gast"]["grants"]["house"]["templates"] = True
+    # The dashboard loads again and returns to the open tab.
     await expect(raw).to_have_count(0, timeout=9000)
-    await frame.get_by_role("tab", name="Second view").click(timeout=18000)
-    await expect(frame.get_by_text("Signed in as gast")).to_be_visible()
+    await expect(frame.get_by_text("Signed in as gast")).to_be_visible(timeout=18000)
     await expect(raw).to_have_count(0)
     service.source.states["sensor.room"].state = "20.5"
     await expect(frame.get_by_text("Hello Lovelace 20.5")).to_be_visible(timeout=9000)

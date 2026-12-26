@@ -6,7 +6,7 @@ const { initial, locale, fetchData, service, subscribe, refresh, report } = host
 const path = initial.path;
 const t=translator(locale);
 document.documentElement.lang = locale;
-history.replaceState(null, "", "/" + path);
+history.replaceState(null, "", initial.place || "/" + path);
 window.name="ha-main-window";
 window.latestJS = true;
 window.frontendVersion = initial.version;
