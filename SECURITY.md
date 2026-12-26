@@ -2,6 +2,10 @@
 
 ## Deutsch
 
+### Eine Schwachstelle melden
+
+Beschreibe eine Schwachstelle nicht in einem öffentlichen Issue. Wähle auf GitHub **Security → Report a vulnerability**. Fehlt die Schaltfläche, bitte in einem Issue ohne Einzelheiten um einen vertraulichen Kontakt. Nenne die Versionen von Dashboard Share und Home Assistant und die Schritte zum Nachstellen.
+
 ### Einsatzgrenzen
 
 Dashboard Share stellt unter `/api/dashboard_share/guest` eine zusätzliche Anmeldeseite bereit. Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang und ein separates Browserprofil ohne aktive HA-Anmeldung. Verteile individuelle Kennwörter getrennt vom Link. Im Reverse Proxy dürfen weder Anfragetexte noch der Header `X-Guest-Session` protokolliert werden.
@@ -26,6 +30,10 @@ Abmelden, Sperren und das Ende der Zugriffszeit schließen die Live-Ansicht in H
 Im offiziellen Image mit Home Assistant 2026.12.2 weist der Scan für `orjson 3.13.0` vier Meldungen aus. PyPI nannte zum Prüfzeitpunkt keine korrigierte Version. Dashboard Share 0.3.0 verwendet für seine HTTP-Antworten und seinen eigenen Kontenspeicher den Python-JSON-Encoder. Die internen Abläufe und Abhängigkeiten von HA Core bleiben davon unabhängig. Die CI meldet den Fund weiterhin als Fehler. Prüfe die Meldungen und eine korrigierte offizielle Core-Version vor der externen Freigabe. Ersetze keine Pakete im verwalteten HA-Container auf eigene Faust.
 
 ## English
+
+### Report a vulnerability
+
+Please do not describe a vulnerability in a public issue. On GitHub, select **Security → Report a vulnerability**. If the button is missing, open an issue without details and ask for a private contact. Include the versions of Dashboard Share and Home Assistant and the steps to reproduce the problem.
 
 ### Operating boundaries
 
