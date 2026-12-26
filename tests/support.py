@@ -100,6 +100,7 @@ class Source:
             "zone": "Europe/Berlin",
             "units": {"temperature": "°C", "length": "km", "mass": "kg"},
             "currency": "EUR",
+            "numeric": ["energy", "temperature"],
             "resources": [{"url": "/demo.js", "type": "module"}],
             "modules": [],
             "themes": {"themes": {}, "default_theme": "default"},
@@ -116,7 +117,8 @@ class Source:
                 {"statistic_id": eid, "statistics_unit_of_measurement": "kWh"}
                 for eid in entities
             ]
-        return {eid: [{"start": 0, "end": 1, "change": 153.0}] for eid in entities}
+        row = {"start": 0, "end": 1, "change": 153.0, "state": 153.0}
+        return {eid: [row] for eid in entities}
 
     def camera_info(self, eid):
         return {"frontend_stream_types": ["web_rtc"], "two_way_audio": True}

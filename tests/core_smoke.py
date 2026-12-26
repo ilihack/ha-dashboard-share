@@ -448,6 +448,7 @@ async def run(folder):
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]
+        assert "temperature" in native["numeric"] and "date" not in native["numeric"]
         data = await service.guest(
             {"op": "read", "board": "storage:test"}, login["token"], "localhost"
         )

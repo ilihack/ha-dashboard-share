@@ -13,6 +13,10 @@ from aiohttp import ClientError, web
 from homeassistant.components import frontend, panel_custom, persistent_notification
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.components.sensor.const import (
+    NON_NUMERIC_DEVICE_CLASSES,
+    SensorDeviceClass,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
@@ -156,6 +160,8 @@ class Lovelace:
             "zone": hass.config.time_zone,
             "units": hass.config.units.as_dict(),
             "currency": hass.config.currency,
+            # History cards ask for these before Home Assistant 2026.12.
+            "numeric": sorted(set(SensorDeviceClass) - NON_NUMERIC_DEVICE_CLASSES),
         }
 
     async def history(self, entities):

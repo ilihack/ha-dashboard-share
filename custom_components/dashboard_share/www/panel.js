@@ -114,6 +114,8 @@ async function camera(msg,op,args={}) {
 }
 async function statistics(msg,kind,ids) {
   const entities=(ids||[]).filter(id=>Object.hasOwn(states,id));
+  // History cards extend their graphs with statistics, but do well without them.
+  if(kind==="series" && initial.history && !initial.statistics) return {};
   if(!initial.statistics||!entities.length) return unsupported(msg.type);
   const parts=[];
   for(let i=0;i<entities.length;i+=4){
@@ -199,6 +201,7 @@ const conn = {
       case "config/entity_registry/list": case "repairs/list_issues":
       case "config_entries/get": case "lovelace/dashboards/list": return [];
       case "history/history_during_period":return historyData(msg);
+      case "sensor/numeric_device_classes":return {numeric_device_classes:initial.numeric};
       case "auth/sign_path":{
         // Cards ask Home Assistant to sign the still picture. Use the guest link instead.
         const id=/^\/api\/camera_proxy\/(camera\.\w+)$/.exec(msg.path)?.[1];
@@ -282,6 +285,7 @@ function waitForChild(container, selector) {
 }
 
 async function hideGuestSidebarItems() {
+  await customElements.whenDefined("home-assistant");
   await root.updateComplete;
   const main = await waitForChild(root.shadowRoot, "home-assistant-main");
   await customElements.whenDefined("home-assistant-main");

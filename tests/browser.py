@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import time
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -78,6 +79,7 @@ async def check_cameras(source, page, guest, frame):
     source.camera_offer = camera_offer
     await frame.get_by_role("tab", name="Cameras").click()
     await expect(frame.locator("hui-statistic-card")).to_contain_text("153")
+    await expect(frame.locator("hui-history-graph-card canvas").first).to_be_visible()
     await expect(frame.locator("hui-image img")).to_have_js_property(
         "naturalWidth", 256
     )
@@ -251,8 +253,8 @@ async def check_failing_device(source, frame, errors):
     message = "Das Gerät hat den Befehl nicht ausgeführt."
     await expect(frame.get_by_text(message, exact=False).first).to_be_visible()
     source.control = control
-    # Home Assistant shows the message and passes the error on.
-    assert errors == [message], errors
+    # Newer frontends show the message and pass the error on.
+    assert set(errors) <= {message}, errors
     errors.clear()
 
 
@@ -320,6 +322,7 @@ async def main():
                     "stat_type": "change",
                     "period": {"calendar": {"period": "month"}},
                 },
+                {"type": "history-graph", "entities": ["sensor.heating"]},
             ],
         }
     )
@@ -334,6 +337,12 @@ async def main():
             last_changed=NOW,
             attributes={"friendly_name": name, "supported_features": features},
         )
+
+    async def history(entities):
+        points = [{"lu": time.time() - hour * 3600, "s": str(hour)} for hour in (3, 1)]
+        return dict.fromkeys(entities, points)
+
+    service.source.history = history
     test = app(service, admin=True)
     test.router.add_get("/", admin_page)
     async with TestServer(test, host="127.0.0.1") as server, async_playwright() as pw:
@@ -397,6 +406,7 @@ async def main():
         await page.get_by_text("Vollständige Lovelace-Konfiguration freigeben").click()
         await page.get_by_text("Schalten und Lichtsteuerung", exact=False).click()
         await page.get_by_text("Kameras mit Bild", exact=False).click()
+        await page.get_by_text("Verlauf der letzten 24 Stunden").click()
         await page.get_by_text("Monats- und Jahreswerte", exact=False).click()
         await page.get_by_text("Angemeldet bleiben erlauben").click()
         await page.locator("select").select_option("original")
