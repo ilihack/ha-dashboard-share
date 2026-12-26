@@ -20,7 +20,7 @@ from homeassistant.components.sensor.const import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import __version__
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -450,13 +450,18 @@ class Lovelace:
             f"{DOMAIN}_{username}",
         )
 
-    async def control(self, domain, action, payload):
+    async def control(self, username, domain, action, payload):
         """Report failures, but let a slow device finish without its guest."""
+        # The shared context tells the logbook who caused the following changes.
+        context = Context()
+        event = {"username": username, "action": f"{domain}.{action}"}
+        event["entity_id"] = payload.get("entity_id")
+        self.hass.bus.async_fire(f"{DOMAIN}_action", event, context=context)
 
         async def run():
             try:
                 await self.hass.services.async_call(
-                    domain, action, payload, blocking=True
+                    domain, action, payload, blocking=True, context=context
                 )
             except Exception as exc:
                 if not isinstance(exc, (HomeAssistantError, vol.Invalid)):

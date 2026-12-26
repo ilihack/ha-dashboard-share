@@ -8,6 +8,7 @@ import sys
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import voluptuous as vol
 from aiohttp import ClientSession
@@ -30,13 +31,19 @@ from homeassistant.components.persistent_notification import (
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.const import __version__
-from homeassistant.core import HomeAssistant, SupportsResponse
+from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from webrtc_models import RTCIceCandidateInit
+
+
+def collect(hass, event_type):
+    events = []
+    hass.bus.async_listen(event_type, callback(lambda event: events.append(event)))
+    return events
 
 
 async def check_routes(hass, credentials):
@@ -278,8 +285,11 @@ async def check_control(hass, grant, call):
     """A failing or slow device neither ends the session nor blocks the guest."""
     grant["control"] = True
     finished = asyncio.Event()
+    events = collect(hass, "dashboard_share_action")
+    contexts = []
 
     async def act(service_call):
+        contexts.append(service_call.context.id)
         state = hass.states.get("switch.test").state
         match state:
             case "broken":
@@ -323,6 +333,29 @@ async def check_control(hass, grant, call):
     hass.states.async_set("switch.test", "on")
     await toggle()
     grant["control"] = False
+    assert [event.context.id for event in events] == contexts, (events, contexts)
+    assert events[0].data == {
+        "username": "gast",
+        "action": "switch.toggle",
+        "entity_id": "switch.test",
+    }, events[0].data
+    logbook = await loader.async_get_loaded_integration(
+        hass, "dashboard_share"
+    ).async_get_platform("logbook")
+    described = {}
+    logbook.async_describe_events(
+        hass, lambda domain, kind, describe: described.update({kind: describe})
+    )
+    assert described["dashboard_share_action"](events[0]) == {
+        "name": "gast",
+        "message": "triggered switch.toggle",
+        "entity_id": "switch.test",
+    }
+    signed_in = SimpleNamespace(
+        event_type="dashboard_share_sign_in", data={"username": "gast"}
+    )
+    entry = described["dashboard_share_sign_in"](signed_in)
+    assert entry == {"name": "gast", "message": "signed in"}, entry
     print("Failing and slow devices passed.")
 
 
@@ -505,8 +538,7 @@ async def run(folder):
         )
         key = service.accounts["gast"]["key"]
         credentials = {"username": "gast", "password": password, "key": key}
-        signed_in = []
-        hass.bus.async_listen("dashboard_share_sign_in", signed_in.append)
+        signed_in = collect(hass, "dashboard_share_sign_in")
         device = await check_routes(hass, credentials)
         assert signed_in[0].data == {"username": "gast"}, signed_in
         service.source.warn("gast")

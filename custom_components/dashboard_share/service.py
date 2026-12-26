@@ -425,8 +425,10 @@ class Service:
         # The owner may have edited or removed it since the page was loaded.
         action = boards.actions(visible).get(action)
         check(action, "view_changed", 409)
-        self.changes.spend(self.authorized(token)["username"])
-        await self.source.control(*action["service"].split("."), action["data"])
+        username = self.authorized(token)["username"]
+        self.changes.spend(username)
+        service = action["service"].split(".")
+        await self.source.control(username, *service, action["data"])
         return {}
 
     async def requested(self, data, token, right, limit):
@@ -508,8 +510,9 @@ class Service:
         # Shares from before the choice of single devices keep what they allowed.
         old = grant.get("controls") is None
         action = native.action(state, data, native.BASIC if old else native.CONTROLS)
-        self.changes.spend(self.authorized(token)["username"])
-        await self.source.control(*action)
+        username = self.authorized(token)["username"]
+        self.changes.spend(username)
+        await self.source.control(username, *action)
         return {}
 
     async def picture(self, eid, query):

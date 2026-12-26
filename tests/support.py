@@ -173,7 +173,8 @@ class Source:
             content=(ROOT / "brand" / "icon.png").read_bytes(), content_type="image/png"
         )
 
-    async def control(self, *args):
+    async def control(self, username, *args):
+        assert username == "gast"
         self.called = args
 
     def fire(self, kind, data):

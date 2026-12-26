@@ -60,6 +60,8 @@
     "password_created": "Kennwort erzeugt. Notiere es jetzt, nach dem Speichern ist es nicht mehr sichtbar.",
     "unencrypted": "unverschlüsselt",
     "guessing": "Für das Gastkonto {username} wurde in den letzten 24 Stunden zehnmal ein falsches Kennwort eingegeben. War das nicht dein Gast, gib dem Konto unter Dashboard Share einen neuen persönlichen Link.",
+    "signed_in": "hat sich angemeldet",
+    "performed": "hat {action} ausgelöst",
     "access_times": "Zugriffszeiten",
     "first": "Ab Datum",
     "last": "Bis einschließlich",

@@ -60,6 +60,8 @@
     "password_created": "Password created. Note it now, it is no longer visible after saving.",
     "unencrypted": "not encrypted",
     "guessing": "Someone entered a wrong password for the guest account {username} ten times in the last 24 hours. If this was not your guest, give the account a new personal link in Dashboard Share.",
+    "signed_in": "signed in",
+    "performed": "triggered {action}",
     "access_times": "Access times",
     "first": "Start date",
     "last": "End date (inclusive)",
