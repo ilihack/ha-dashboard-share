@@ -152,7 +152,14 @@ async def respond(request, service, catalogs, *, admin=False):
                 work = unbroken(work)
             result = await work
             device = result.pop("device", None)
-        response = web.json_response(result, headers=HEADERS, dumps=encode_response)
+        # States make up most of the traffic and shrink to less than a tenth.
+        response = web.Response(
+            text=encode_response(result),
+            content_type="application/json",
+            headers=HEADERS,
+            zlib_executor_size=32768,
+        )
+        response.enable_compression()
         if device is not None:
             remember(request, response, device)
         return response

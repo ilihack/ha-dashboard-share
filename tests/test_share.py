@@ -684,6 +684,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(r.status, 200)
             self.assertEqual(r.headers["Cache-Control"], "no-store")
+            self.assertEqual(r.headers["Content-Encoding"], "deflate")
             self.assertTrue((await r.json())["items"])
             r = await c.post(BASE + "/session", data="not json")
             self.assertEqual(r.status, 415)

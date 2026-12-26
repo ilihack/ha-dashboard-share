@@ -484,9 +484,11 @@ class Asset(HomeAssistantView):
             return web.Response(
                 body=self.content, content_type=self.mime, headers=self.headers
             )
-        return web.Response(
+        response = web.Response(
             text=self.content, content_type=self.mime, headers=self.headers
         )
+        response.enable_compression()
+        return response
 
 
 async def async_setup(hass, config):

@@ -212,6 +212,33 @@ async def check_access_time(service, guest, frame, tile):
     await guest.unroute("**/guest.js")
 
 
+async def check_quick_answer(source, frame):
+    """Guests see what they switched without waiting for the next regular update."""
+    lamp = source.states["light.room"]
+    switch = frame.get_by_role("switch").first
+    control = source.control
+
+    async def turn_off(*args):
+        await control(*args)
+        asyncio.get_running_loop().call_later(0.3, setattr, lamp, "state", "off")
+
+    source.control = turn_off
+    await expect(switch).to_be_checked()
+    # Right after an update, the next one is four seconds away.
+    previous = lamp.attributes["friendly_name"]
+    lamp.attributes["friendly_name"] = "Leselampe"
+    await expect(frame.get_by_text("Leselampe")).to_be_visible(timeout=9000)
+    await switch.press("Space")
+    await expect(switch).not_to_be_checked(timeout=1000)
+    await asyncio.sleep(2.2)
+    await expect(switch).not_to_be_checked(timeout=100)
+    assert source.called[:2] == ("light", "turn_off"), source.called
+    lamp.attributes["friendly_name"] = previous
+    lamp.state = "on"
+    source.control = control
+    await expect(switch).to_be_checked(timeout=9000)
+
+
 async def check_failing_device(source, frame, errors):
     """Name a failure where Home Assistant does. The guest stays signed in."""
     control = source.control
@@ -513,9 +540,7 @@ async def main():
         await expect(frame.get_by_text("23,5", exact=False).first).to_be_visible(
             timeout=9000
         )
-        await frame.get_by_role("switch").first.press("Space")
-        await guest.wait_for_timeout(500)
-        assert service.source.called[0] == "light", service.source.called
+        await check_quick_answer(service.source, frame)
         await check_failing_device(service.source, frame, errors)
         await frame.locator("hui-tile-card").click()
         await expect(frame.get_by_role("dialog")).to_be_visible()

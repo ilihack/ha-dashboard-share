@@ -110,7 +110,7 @@ const renew=()=>renewal??=resume().then(()=>true,error=>{
   throw error;
 }).finally(()=>{renewal=null});
 // Phones lose their network and Home Assistant restarts. Keep the page meanwhile.
-let connected=true, pause=0, panel;
+let connected=true, pause=0, quick=0, panel;
 const waiting=[];
 const wake=()=>{for (const go of waiting.splice(0)) go()};
 function online(up) {
@@ -146,11 +146,14 @@ async function poll() {
     if (result.config_id!==live.config_id) return select(current);
     panel?.states(result.states);
     clearTimeout(timer);
-    timer=setTimeout(poll,4000);
+    timer=setTimeout(poll,document.hidden?60000:quick>0?1000:4000);
+    quick--;
   } catch (error) { again(poll,error); }
 }
 for (const [target,type] of [[window,"online"],[document,"visibilitychange"]])
   target.addEventListener(type,()=>{if (live && !document.hidden) poll()});
+// Show the result of an action at once, also of devices that report it a little later.
+const act=args=>request("control",args).finally(()=>{quick=3;poll()});
 // A browser opens only a few connections. Read three things at a time and leave some
 // for new values and actions.
 let free=3;
@@ -280,7 +283,7 @@ async function select(key) {
   window.dashboardShare=win=>{
     if(win!==frame.contentWindow||seq!==serial) throw Error("Expired");
     return {fetchData:(op,args)=>operations[op](op,args),initial:structuredClone(live),locale:$("#lang").value,
-      service:args=>request("control",args),subscribe:listener=>{panel=listener},report};
+      service:act,subscribe:listener=>{panel=listener},report};
   };
   frame.src="/api/dashboard_share/panel.html";
   $("#mount").append(frame);
