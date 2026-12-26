@@ -92,7 +92,7 @@ Das Original-Layout bedeutet keine uneingeschränkte HA-Sitzung. Dashboard Share
 
 Die Zeitzone von Home Assistant gilt. Leere Datumsfelder lassen die jeweilige Grenze offen. Zwei leere Zeitfelder bedeuten ganztägig. Der Anfang ist eingeschlossen, das Ende ausgeschlossen. Freitag 22:00 bis 06:00 läuft bis Samstagmorgen, sofern Freitag nicht zugleich das letzte erlaubte Datum ist. In diesem Fall endet der Zugriff um Mitternacht.
 
-Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle vier Sekunden an. Eine Sitzung dauert maximal 1–1.440 Minuten gemäß Einstellung. Sperren, Ändern oder Löschen des Kontos beendet Sitzungen. Schon übertragene Daten können auf dem Endgerät verbleiben. Das Entfernen der Integration löscht die Konten. Ein Neuladen der Gastseite erfordert eine neue Anmeldung.
+Der Server prüft jede Anfrage. Im aktiven Browser kommen neue Werte etwa alle vier Sekunden an. Eine Sitzung dauert maximal 1–1.440 Minuten gemäß Einstellung. Sperren, Ändern oder Löschen des Kontos beendet Sitzungen. Schon übertragene Daten können auf dem Endgerät verbleiben. Das Entfernen der Integration löscht die Konten. Bei einem Netzaussetzer bleibt die Ansicht stehen und verbindet sich von selbst wieder. Nach dem Neuladen der Gastseite oder einem Neustart von Home Assistant ist eine neue Anmeldung nötig.
 
 Verwende HTTPS oder einen vertrauenswürdigen VPN-Zugang, ein separates Browserprofil ohne angemeldeten HA-Benutzer und individuelle Gastkennwörter. Bereits vorhandene Home-Assistant-Konten behalten ihre eigenen Zugriffsrechte. Die Integration speichert Kennwörter als scrypt-Hash mit individuellem Salt und hält Sitzungstokens im Arbeitsspeicher. Über einen persönlichen Link sind zehn Anmeldeversuche pro Minute möglich. Konten ohne ihn teilen sich sechs Versuche je Adresse (IPv6: je /64-Netz) und 40 insgesamt pro Minute, einschließlich erfolgreicher Anmeldungen.
 
@@ -184,7 +184,7 @@ The original layout runs with a restricted guest data connection. Dashboard Shar
 
 Home Assistant's time zone applies. Blank dates leave the corresponding boundary open. Two blank time fields mean all day. Start times are inclusive and end times exclusive. Friday 22:00 to 06:00 extends into Saturday morning unless Friday is the last permitted date. In that case access ends at midnight.
 
-The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. Refreshing the guest page requires signing in again.
+The server checks every request. Active browsers refresh states about every four seconds. Sessions last 1–1,440 minutes as configured. Disabling, changing or deleting an account ends its sessions. Previously delivered data can remain on the device. Removing the integration deletes the accounts. When the network fails, the page stays open and reconnects on its own. After refreshing the guest page or restarting Home Assistant, guests need to sign in again.
 
 Use HTTPS or a trusted VPN, a dedicated browser profile without a signed-in HA account and individual guest passwords. Existing HA accounts retain their own access. Passwords are hashed with scrypt and a unique salt. Session tokens are kept in memory. A personal link allows ten sign-in attempts per minute. Accounts without one share six attempts per address (IPv6: per /64 network) and 40 overall per minute, including successful attempts.
 

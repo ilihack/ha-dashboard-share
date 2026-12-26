@@ -30,12 +30,20 @@ function localize(locale) {
 }
 localize(language(new URLSearchParams(location.search).get("lang") ?? navigator.language));
 $("#lang").onchange=()=>localize($("#lang").value);
-function reset(message="") {
-  ++serial;
+// Requests of a page that is gone have nobody left to answer.
+let leaving=new AbortController();
+function leave() {
+  leaving.abort();
+  leaving=new AbortController();
   clearTimeout(timer);
+  return ++serial;
+}
+function reset(message="") {
+  leave();
   token=current="";
   delete window.dashboardShare;
-  live=null;
+  live=panel=null;
+  wake();
   menu.close();
   $("#mount").replaceChildren();
   $("nav").replaceChildren();
@@ -55,41 +63,106 @@ function button(text,fn) {
 function report() {
   $("#status").textContent=t("unsupported");
 }
-// The card shows the problem itself. Neither open the menu nor end the session.
-const quiet=["statistics","camera_info","camera_config","camera_offer","camera_candidate","camera_events","camera_close"];
+const reads=["history","forecast","statistics"];
+// Return the answer, or throw an error that names the reason in the guest's language.
 async function request(op, body={}) {
-  const seq=serial;
+  const seq=serial, long=reads.includes(op);
+  const limit=AbortSignal.timeout(long?60000:15000);
+  let response, data;
   try {
-    const response=await fetch("/api/dashboard_share/session", {
-      method:"POST",keepalive:op==="logout",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(15000),
+    response=await fetch("/api/dashboard_share/session", {
+      method:"POST",keepalive:op==="logout",credentials:"omit",cache:"no-store",
+      signal:long && AbortSignal.any?.([limit,leaving.signal]) || limit,
       headers:{"Content-Type":"application/json","X-Guest-Session":token},
       body:JSON.stringify({...body,op,lang:$("#lang").value,board:current,revision:body.revision??live?.revision})
     });
-    const data=await response.json();
-    if (seq!==serial) return null;
-    if (response.ok) return data;
-    if (op==="control" && response.status===403 && data.code==="forbidden") return null;
-    // Home Assistant asks for patience. Keep the page as it is and try again.
-    if (op==="update" && response.status===429) return {config_id:live.config_id};
-    if (quiet.includes(op)) return null;
-    const message=data.message||t("denied");
-    if (!token) notice.textContent=message;
-    else if (["control","rename","move","forecast","history"].includes(op)) {
-      $("#status").textContent=message;
-      if (!menu.open) menu.showModal();
-    } else reset(message);
-  } catch {
-    if(seq===serial && !quiet.includes(op)) reset(t("disconnected"));
+    data=await response.json();
+    if (response.ok && seq===serial) return data;
+  } catch (error) {
+    // No network, or Home Assistant is restarting and something else answers. A long
+    // read can also take more time than a proxy allows, which says nothing about others.
+    const slow=long && (response || error.name==="TimeoutError");
+    data={code:slow?"slow":"offline",message:t("disconnected")};
   }
-  return null;
+  const error=Object.assign(new Error(data.message||t("denied")),{code:data.code});
+  if (seq!==serial) error.code="closed";
+  else if (token && error.code==="expired") reset(error.message);
+  else if (live && error.code==="offline") online(false);
+  throw error;
 }
-$("#logout").onclick=()=>{request("logout");reset()};
+// Phones lose their network and Home Assistant restarts. Keep the page meanwhile.
+let connected=true, pause=0, panel;
+const waiting=[];
+const wake=()=>{for (const go of waiting.splice(0)) go()};
+function online(up) {
+  if (up) {
+    pause=0;
+    wake();
+  }
+  if (connected===up) return;
+  connected=up;
+  if (!up) {
+    clearTimeout(timer);
+    timer=setTimeout(poll,500);
+  }
+  if (panel) panel.connected(up);
+  // The dashboard was still loading when the connection broke. Start over.
+  else if (up) select(current);
+}
+function again(step, error) {
+  if (["offline","inactive","too_many"].includes(error.code)) {
+    clearTimeout(timer);
+    pause=Math.min(pause*2||2000,15000);
+    timer=setTimeout(step,pause);
+  } else if (error.code!=="closed" && error.code!=="expired") reset(error.message);
+}
+async function poll() {
+  if (!live) return;
+  const seq=serial;
+  clearTimeout(timer);
+  try {
+    const result=await request("update");
+    online(true);
+    if (seq!==serial) return;
+    if (result.config_id!==live.config_id) return select(current);
+    panel?.states(result.states);
+    clearTimeout(timer);
+    timer=setTimeout(poll,4000);
+  } catch (error) { again(poll,error); }
+}
+for (const [target,type] of [[window,"online"],[document,"visibilitychange"]])
+  target.addEventListener(type,()=>{if (live && !document.hidden) poll()});
+// A browser opens only a few connections. Read three things at a time and leave some
+// for new values and actions.
+let free=3;
+const turns=[];
+async function read(op, args) {
+  const seq=serial;
+  if (free) free--;
+  else await new Promise(go=>turns.push(go));
+  try {
+    // Like Home Assistant's own connection, hold reads back until it is there again.
+    while (seq===serial) {
+      try { return await request(op,args); }
+      catch (error) { if (error.code!=="offline") throw error; }
+      await new Promise(go=>waiting.push(go));
+    }
+    throw Object.assign(new Error(t("disconnected")),{code:"closed"});
+  } finally {
+    if (turns.length) turns.shift()(); else free++;
+  }
+}
+const operations=Object.fromEntries([...reads.map(op=>[op,read]),
+  ...["info","config","offer","candidate","events","close"].map(op=>["camera_"+op,request])]);
+const tell=error=>{$("#status").textContent=error.message};
+$("#logout").onclick=()=>{request("logout").catch(()=>{});reset()};
 $("#close").onclick=()=>menu.close();
-$("#options").onclick=async()=>{
+$("#options").onclick=()=>{
   menu.showModal();
-  if (live?.edit!=="original") return;
+  if (live?.edit==="original") offerEdits().catch(tell);
+};
+async function offerEdits() {
   const data=await request("read");
-  if (!data) return;
   const tools=$("#tools");
   tools.replaceChildren();
   const hint=document.createElement("p");
@@ -99,9 +172,8 @@ $("#options").onclick=async()=>{
     const row=document.createElement("div");
     row.className="actions";
     row.append(item.name);
-    const save=async(op,values)=>{
-      if(await request(op,{...values,revision:data.revision,index:item.index})) select(current);
-    };
+    const save=(op,values)=>request(op,{...values,revision:data.revision,index:item.index})
+      .then(()=>select(current)).catch(tell);
     row.append(button(t("rename"),()=>{
       const name=prompt(t("card_name"),item.name);
       if(name && name!==item.name) save("rename",{label:item.label,name});
@@ -110,53 +182,54 @@ $("#options").onclick=async()=>{
       row.append(button(symbol,()=>save("move",{other:item[dir]})));
     tools.append(row);
   }
-};
-window.addEventListener("pagehide",()=>{if(token) request("logout");reset()});
+}
+window.addEventListener("pagehide",()=>{if(token) request("logout").catch(()=>{});reset()});
 login.onsubmit=async ev=>{
   ev.preventDefault();
   const btn=login.querySelector("button");
   btn.disabled=true;
-  const data=await request("login",{...Object.fromEntries(new FormData(login)),key});
-  btn.disabled=false;
-  login.reset();
-  if(!data) return;
-  token=data.token;
-  const list=await request("list");
-  if(!list) return;
-  const entries=Object.entries(list.boards);
-  if(!entries.length) return reset(t("no_shares"));
-  for(const [key,title] of entries) $("nav").append(button(title,()=>select(key)));
-  await select(entries[0][0]);
+  const credentials={...Object.fromEntries(new FormData(login)),key};
+  try {
+    token=(await request("login",credentials)).token;
+    const entries=Object.entries((await request("list")).boards);
+    if(!entries.length) return reset(t("no_shares"));
+    $("nav").replaceChildren(...entries.map(([key,title])=>button(title,()=>select(key))));
+    await select(entries[0][0]);
+  } catch (error) {
+    if (error.code!=="closed") notice.textContent=error.message;
+  } finally {
+    btn.disabled=false;
+    login.reset();
+  }
 };
 async function select(key) {
-  const seq=++serial;
+  const seq=leave();
   current=key;
-  clearTimeout(timer);
+  live=panel=null;
+  connected=true;
+  wake();
   menu.close();
   $("#mount").replaceChildren();
   $("#tools").replaceChildren();
   $("#status").textContent="";
-  const initial=await request("open");
-  if(!initial||seq!==serial) return;
-  live=initial;
+  try { live=await request("open"); }
+  catch (error) {
+    if (seq!==serial) return;
+    notice.textContent=error.message;
+    return again(()=>select(key),error);
+  }
+  pause=0;
+  notice.textContent="";
   $("main").hidden=$("header").hidden=true;
   dashboard.hidden=false;
   const frame=document.createElement("iframe");
   frame.title=live.title;
-  let notify;
   window.dashboardShare=win=>{
     if(win!==frame.contentWindow||seq!==serial) throw Error("Expired");
-    return {fetchData:(op,args)=>["history","forecast",...quiet].includes(op)?request(op,args):null,initial:structuredClone(live),locale:$("#lang").value,service:args=>request("control",args),
-      subscribe:fn=>{notify=fn},report};
+    return {fetchData:(op,args)=>operations[op](op,args),initial:structuredClone(live),locale:$("#lang").value,
+      service:args=>request("control",args),subscribe:listener=>{panel=listener},report};
   };
   frame.src="/api/dashboard_share/panel.html";
   $("#mount").append(frame);
-  const poll=async()=>{
-    const result=await request("update");
-    if(!result||seq!==serial) return;
-    if(result.config_id!==live.config_id) return select(key);
-    if(result.states) notify?.(result.states);
-    timer=setTimeout(poll,4000);
-  };
   timer=setTimeout(poll,4000);
 }

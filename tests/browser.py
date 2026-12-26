@@ -10,6 +10,8 @@ from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright, expect
 from support import BASE, NOW, PASSWORD, app, fixture
 
+from share.access import Denied
+
 
 async def admin_page(request):
     return web.Response(
@@ -58,7 +60,7 @@ CAMERA = """async offer => {
 }"""
 
 
-async def check_cameras(source, page, frame):
+async def check_cameras(source, page, guest, frame):
     """Open standard cards with a picture, a live view and a monthly value."""
     tasks = set()
     running = set()
@@ -82,11 +84,98 @@ async def check_cameras(source, page, frame):
     video = frame.locator("ha-web-rtc-player video")
     await expect(video).to_have_js_property("videoWidth", 320, timeout=15000)
     assert len(running) == 1, running
+    # After an outage, the card starts a new one.
+    before = {*running}
+    await guest.context.set_offline(True)
+    await expect(frame.get_by_text("Verbindung getrennt").first).to_be_visible(
+        timeout=9000
+    )
+    await guest.context.set_offline(False)
+    async with asyncio.timeout(15):
+        while running == before or len(running) != 1:
+            await asyncio.sleep(0.1)
+    await video.scroll_into_view_if_needed()
+    await expect(video).to_have_js_property("paused", False, timeout=15000)
     await frame.get_by_role("tab", name="Second").click()
     await expect(video).to_have_count(0)
     async with asyncio.timeout(5):
         while running:
             await asyncio.sleep(0.1)
+
+
+async def check_reads(source, guest):
+    """A slow read holds up neither other cards nor actions."""
+    statistics, finish = source.statistics, asyncio.Event()
+
+    async def slow(*args):
+        await finish.wait()
+        return []
+
+    source.statistics = slow
+    async with asyncio.timeout(5):
+        await guest.frames[1].evaluate(
+            """async () => {
+            const {connection} = document.querySelector("home-assistant").hass;
+            connection.sendMessagePromise({type: "recorder/get_statistics_metadata",
+                statistic_ids: ["sensor.heating"]});
+            const read = () => connection.sendMessagePromise({
+                type: "history/history_during_period", entity_ids: ["sensor.room"]});
+            await Promise.all(Array.from({length: 7}, read));
+        }"""
+        )
+    finish.set()
+    source.statistics = statistics
+
+
+async def check_connection(source, guest, frame):
+    """Losing the network neither signs the guest out nor closes the dashboard."""
+    lost = frame.get_by_text("Verbindung getrennt", exact=False).first
+    await guest.context.set_offline(True)
+    await expect(lost).to_be_visible(timeout=9000)
+    source.states["sensor.room"].state = "19.5"
+    await expect(frame.get_by_text("Hello Lovelace 23.5")).to_be_visible()
+    # Cards wait for the connection instead of showing an error.
+    read = asyncio.create_task(
+        guest.frames[1].evaluate(
+            """document.querySelector("home-assistant").hass.callWS(
+            {type: "recorder/get_statistics_metadata", statistic_ids: ["sensor.heating"]})"""
+        )
+    )
+    await asyncio.sleep(0.5)
+    assert not read.done()
+    await guest.context.set_offline(False)
+    await expect(frame.get_by_text("Hello Lovelace 19.5")).to_be_visible(timeout=9000)
+    await expect(lost).to_be_hidden()
+    assert (await read)[0]["statistic_id"] == "sensor.heating"
+    source.states["sensor.room"].state = "23.5"
+    # A dashboard that was still loading starts over.
+    await guest.route("**/panel.html", lambda route: route.abort())
+    source.config["views"][1]["title"] = "Second view"
+    await expect(frame.get_by_text("Hello Lovelace")).to_have_count(0, timeout=9000)
+    await guest.context.set_offline(True)
+    await asyncio.sleep(5)
+    await guest.unroute("**/panel.html")
+    await guest.context.set_offline(False)
+    await expect(frame.get_by_role("tab", name="Second view")).to_be_visible(
+        timeout=18000
+    )
+
+
+async def check_failing_device(source, frame, errors):
+    """Name a failure where Home Assistant does. The guest stays signed in."""
+    control = source.control
+
+    async def fail(*args):
+        raise Denied("action_failed", 409)
+
+    source.control = fail
+    await frame.get_by_role("switch").first.press("Space")
+    message = "Das Gerät hat den Befehl nicht ausgeführt."
+    await expect(frame.get_by_text(message, exact=False).first).to_be_visible()
+    source.control = control
+    # Home Assistant shows the message and passes the error on.
+    assert errors == [message], errors
+    errors.clear()
 
 
 async def check_save_position(page):
@@ -374,12 +463,15 @@ async def main():
         await frame.get_by_role("switch").first.press("Space")
         await guest.wait_for_timeout(500)
         assert service.source.called[0] == "light", service.source.called
+        await check_failing_device(service.source, frame, errors)
         await frame.locator("hui-tile-card").click()
         await expect(frame.get_by_role("dialog")).to_be_visible()
         await frame.get_by_role("button", name="Schließen").first.click()
         await frame.get_by_role("tab", name="Second").click()
         await expect(frame.get_by_text("Hello Lovelace 23.5")).to_be_visible()
-        await check_cameras(service.source, page, frame)
+        await check_connection(service.source, guest, frame)
+        await check_reads(service.source, guest)
+        await check_cameras(service.source, page, guest, frame)
         await page.reload()
         await expect(page.get_by_text("Offene Sitzungen: 1 · Letzte")).to_be_visible()
         assert BASE + "/guest" in guest.url

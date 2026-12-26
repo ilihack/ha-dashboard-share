@@ -12,6 +12,8 @@ window.latestJS = true;
 window.frontendVersion = initial.version;
 let states = initial.states;
 const listeners = new Set();
+// Cards and dialogs learn about a lost connection like in Home Assistant itself.
+const events = {ready:new Set(),disconnected:new Set()};
 const empty = () => {};
 // Stop input before a read-only card or badge handles it. Leave scrolling,
 // dashboard tabs and the guest menu available. Permissions are enforced by Core.
@@ -76,8 +78,7 @@ async function historyData(msg) {
   if(!initial.history||!ids.length) return {};
   const result={};
   for(let i=0;i<ids.length;i+=16){
-    const data=await fetchData("history",{entities:ids.slice(i,i+16)});
-    if(data?.states) Object.assign(result,data.states);
+    Object.assign(result,(await fetchData("history",{entities:ids.slice(i,i+16)})).states);
   }
   const start=Date.parse(msg.start_time)/1000||0;
   const end=Date.parse(msg.end_time)/1000||Infinity;
@@ -92,10 +93,15 @@ async function listen() {
   if(listening) return;
   listening=true;
   for(let failed=0;live.size && failed<5;){
-    const next=await fetchData("camera_events",{sessions:[...live.keys()]});
-    failed=next?0:failed+1;
-    if(!next) await new Promise(done=>setTimeout(done,2000));
-    for(const [session,events] of Object.entries(next?.events||{})) for(const event of events) {
+    let next={events:{}};
+    try {
+      next=await fetchData("camera_events",{sessions:[...live.keys()]});
+      failed=0;
+    } catch {
+      failed++;
+      await new Promise(done=>setTimeout(done,2000));
+    }
+    for(const [session,events] of Object.entries(next.events)) for(const event of events) {
       live.get(session)?.(event.type==="error"?{...event,message:t("no_live")}:event);
       if(event.type==="error") live.delete(session);
     }
@@ -104,22 +110,21 @@ async function listen() {
 }
 async function camera(msg,op,args={}) {
   if(!initial.camera||!Object.hasOwn(states,msg.entity_id)) return unsupported(msg.type);
-  return await fetchData("camera_"+op,{entity:msg.entity_id,...args}) ?? unsupported(msg.type);
+  return fetchData("camera_"+op,{entity:msg.entity_id,...args});
 }
 async function statistics(msg,kind,ids) {
   const entities=(ids||[]).filter(id=>Object.hasOwn(states,id));
   if(!initial.statistics||!entities.length) return unsupported(msg.type);
   const parts=[];
   for(let i=0;i<entities.length;i+=4){
-    const data=await fetchData("statistics",{...msg,kind,entities:entities.slice(i,i+4)});
-    if(!data) return unsupported(msg.type);
-    parts.push(data.result);
+    parts.push((await fetchData("statistics",{...msg,kind,entities:entities.slice(i,i+4)})).result);
   }
   return kind==="metadata"?parts.flat():Object.assign({},...parts);
 }
 const conn = {
   connected:true,haVersion:initial.version,options:{auth},
-  addEventListener:empty,removeEventListener:empty,suspendReconnectUntil:empty,
+  addEventListener:(type,fn)=>events[type]?.add(fn),removeEventListener:(type,fn)=>events[type]?.delete(fn),
+  suspendReconnectUntil:empty,
   suspend:empty,close:empty,sendMessage:empty,ping:async()=>{},
   subscribeEvents:async()=>empty,
   async subscribeMessage(callback,msg) {
@@ -133,13 +138,11 @@ const conn = {
       case "frontend/subscribe_extra_js": break;
       case "weather/subscribe_forecast":{
         if(!Object.hasOwn(states,msg.entity_id)) return unsupported(msg.type);
-        const load=async()=>{
-          const data=await fetchData("forecast",{entity:msg.entity_id,kind:msg.forecast_type});
-          if(data) callback(data);
-        };
+        const load=()=>fetchData("forecast",{entity:msg.entity_id,kind:msg.forecast_type}).then(callback,empty);
         await load();
         const timer=setInterval(load,900000);
-        return ()=>clearInterval(timer);
+        events.ready.add(load);
+        return ()=>{clearInterval(timer);events.ready.delete(load)};
       }
       case "history/stream":{
         const past=await historyData(msg);
@@ -159,7 +162,7 @@ const conn = {
         live.set(session,callback);
         callback({type:"session",session_id:session});
         listen();
-        return ()=>{if(live.delete(session)) fetchData("camera_close",{session})};
+        return ()=>{if(live.delete(session)) fetchData("camera_close",{session}).catch(empty)};
       }
       case "render_template":{
         if (typeof msg.template!=="string") return unsupported(msg.type);
@@ -228,7 +231,13 @@ const conn = {
     }
   }
 };
-subscribe(next=>{
+function connected(up) {
+  conn.connected=up;
+  for(const fn of [...events[up?"ready":"disconnected"]]) fn(conn);
+  // The connection library starts over with the first states after a reconnect.
+  if(up) for(const listener of listeners) listener({a:states});
+}
+function update(next) {
   const removed = Object.keys(states).filter(k=>!(k in next));
   const added = Object.fromEntries(Object.entries(next).filter(([id,state])=>
     JSON.stringify(state)!==JSON.stringify(states[id])));
@@ -238,7 +247,8 @@ subscribe(next=>{
     for(const update of historyListeners) update(added);
     for (const listener of listeners) listener({a:added,r:removed});
   }
-});
+}
+subscribe({states:update,connected});
 function guard(ev) {
   const id = ev.detail?.entityId ?? ev.detail?.dialogParams?.entityId;
   if (!initial.details || (id && !Object.hasOwn(states,id))) {
