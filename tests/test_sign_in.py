@@ -1,8 +1,10 @@
 import asyncio
+import logging
 import unittest
 from unittest.mock import patch
 
-from support import LAMP, NOW, PASSWORD, TEMP, account, fixture
+from aiohttp.test_utils import TestClient, TestServer
+from support import BASE, LAMP, NOW, PASSWORD, TEMP, account, app, fixture
 
 from share.access import Denied, network
 
@@ -101,6 +103,43 @@ class SignInTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(saving.done())
         finish.set()
         await asyncio.gather(*refused, saving)
+
+    async def test_changes_outlive_the_browser(self):
+        await self.save()
+        saving, finish = asyncio.Event(), asyncio.Event()
+
+        async def slow(accounts):
+            saving.set()
+            await finish.wait()
+
+        self.s.store.async_save = slow
+        version = self.s.accounts["gast"]["version"]
+        change = {"op": "disable", "username": "gast", "version": version}
+        async with TestClient(TestServer(app(self.s, admin=True))) as client:
+            with self.assertNoLogs():
+                # The second one fails when nobody is left to hear about it.
+                hung_up = [
+                    asyncio.create_task(client.post(BASE + "/admin", json=change))
+                    for _ in range(2)
+                ]
+                await saving.wait()
+                await asyncio.sleep(0.05)
+                for task in hung_up:
+                    task.cancel()
+                await asyncio.sleep(0.05)
+                finish.set()
+                await asyncio.sleep(0.05)
+        self.assertFalse(self.s.accounts["gast"]["active"])
+
+    async def test_damaged_upload_gets_an_answer(self):
+        # The web server writes about the damage as well.
+        logging.disable()
+        self.addCleanup(logging.disable, logging.NOTSET)
+        headers = {"Content-Type": "application/json", "Content-Encoding": "gzip"}
+        async with TestClient(TestServer(app(self.s))) as client:
+            url = BASE + "/session"
+            async with client.post(url, data=b"no gzip", headers=headers) as response:
+                self.assertEqual(response.status, 400)
 
     async def test_attempts_through_a_link_are_limited(self):
         key = await self.save(personal=True)

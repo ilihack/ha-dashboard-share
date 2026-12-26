@@ -1,5 +1,6 @@
 """HTTP boundary shared with integration tests."""
 
+import asyncio
 import json
 from collections.abc import Mapping
 from datetime import date, time
@@ -49,6 +50,31 @@ def reject_constant(_value):
     raise ValueError("Non-finite JSON value")
 
 
+RUNNING = set()
+
+
+async def unbroken(work):
+    """Finish a change even if the browser hangs up. Core cancels its request then.
+
+    An account could otherwise be saved without taking effect until the next restart.
+    """
+
+    async def run():
+        try:
+            return await work, None
+        except Denied as err:
+            # Nobody may be left to hear about it.
+            return None, err
+
+    task = asyncio.ensure_future(run())
+    RUNNING.add(task)
+    task.add_done_callback(RUNNING.discard)
+    result, err = await asyncio.shield(task)
+    if err:
+        raise err
+    return result
+
+
 async def respond(request, service, catalogs, *, admin=False):
     lang = "en"
     try:
@@ -65,23 +91,26 @@ async def respond(request, service, catalogs, *, admin=False):
         limit = 256 * 1024 if admin else 64 * 1024
         check(not request.content_length or request.content_length <= limit, status=413)
         payload = bytearray()
-        async for part in request.content.iter_chunked(8192):
-            payload.extend(part)
-            check(len(payload) <= limit, status=413)
         try:
+            async for part in request.content.iter_chunked(8192):
+                payload.extend(part)
+                check(len(payload) <= limit, status=413)
             data = json.loads(payload.decode(), parse_constant=reject_constant)
             # Reject lone surrogate characters and floating-point overflow.
             json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        except (ValueError, RecursionError) as err:
+        except (ValueError, RecursionError, web.RequestPayloadError) as err:
             raise Denied("invalid_json", 400) from err
         check(isinstance(data, dict))
         lang = data.get("lang")
         if admin:
-            result = await service.admin(data)
+            result = await unbroken(service.admin(data))
         else:
-            result = await service.guest(
+            work = service.guest(
                 data, request.headers.get("X-Guest-Session", ""), request.remote
             )
+            if data.get("op") in ("login", "logout"):
+                work = unbroken(work)
+            result = await work
         return web.json_response(result, headers=HEADERS, dumps=encode_response)
     except Denied as err:
         return web.json_response(
