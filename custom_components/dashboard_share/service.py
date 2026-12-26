@@ -127,6 +127,10 @@ class Service:
                 picked = [config["views"][tab["index"]] for tab in tabs]
                 picked = {"views": [boards.unlimited(view) for view in picked]}
                 refs = {**boards.references(picked), **whole}
+                offered = {
+                    action: {**details, "tabs": [], "whole": True}
+                    for action, details in boards.actions(restricted).items()
+                }
                 ordinary_tabs = {eid: [] for eid in refs}
                 membership = {eid: [] for eid in refs}
                 for tab in tabs:
@@ -135,6 +139,14 @@ class Service:
                     view = boards.unlimited(view)
                     safe_view = boards.unlimited(restricted["views"][tab["index"]])
                     tab["fp2"] = safe_view != view
+                    for action, details in boards.actions(
+                        {"views": [safe_view]}
+                    ).items():
+                        details |= {"tabs": [], "whole": False}
+                        if tab["key"]:
+                            offered.setdefault(action, details)["tabs"].append(
+                                tab["key"]
+                            )
                     for eid in boards.references({"views": [safe_view]}):
                         if eid in ordinary_tabs and tab["key"]:
                             ordinary_tabs[eid].append(tab["key"])
@@ -159,6 +171,7 @@ class Service:
                         for eid, ref in refs.items()
                         if (state := self.source.state(eid)) is not None
                     ],
+                    "actions": list(offered.values()),
                 }
             user = string(data.get("username"))
             existing = self.accounts.get(user)
@@ -200,14 +213,13 @@ class Service:
                 else:
                     check("whole" not in grant, "invalid_tabs", 409)
                 config, _ = boards.scoped(await self.source.load(key), grant)
-                refs = boards.references(
-                    boards.guest_cards(config, grant.get("fp2") is True)
-                )
+                visible = boards.guest_cards(config, grant.get("fp2") is True)
+                refs = boards.references(visible)
                 available = {
                     k: v for k, v in refs.items() if self.source.state(k) is not None
                 }
                 account["grants"][key] = boards.validate_grant(
-                    grant, available, catalog[key]["storage"]
+                    grant, available, catalog[key]["storage"], boards.actions(visible)
                 )
                 if "tabs" in grant:
                     account["grants"][key]["tabs"] = grant["tabs"]
@@ -331,7 +343,12 @@ class Service:
             raise
 
     async def scope(self, token, board, right=None):
-        """Recheck session, dashboard and right. Return what the guest may name."""
+        """Return the grant and the entities that the guest may name."""
+        grant, visible = await self.view(token, board, right)
+        return grant, boards.references(visible).keys() & set(grant["entities"])
+
+    async def view(self, token, board, right=None):
+        """Recheck session, dashboard and right. Return the grant and its views."""
         async with self.lock:
             grant = self.authorized(token)["grants"].get(string(board), {})
             check(
@@ -342,11 +359,8 @@ class Service:
                 403,
             )
             config, _ = boards.scoped(await self.source.load(board), grant)
-            refs = boards.references(
-                boards.guest_cards(config, grant.get("fp2") is True)
-            )
             self.authorized(token)
-            return grant, refs.keys() & set(grant["entities"])
+            return grant, boards.guest_cards(config, grant.get("fp2") is True)
 
     async def slow(self, slots, token, read):
         """Read outside the lock shared by all guests, but only a few at a time.
@@ -385,6 +399,22 @@ class Service:
         requested = await self.requested(data, token, "history", 16)
         read = partial(self.source.history, requested)
         return {"states": await self.recorded(token, read)}
+
+    async def action(self, data, token):
+        """Perform an approved action exactly as the dashboard describes it."""
+        grant, visible = await self.view(token, data.get("board"))
+        action = data.get("id")
+        check(
+            isinstance(action, str) and action in grant.get("actions", ()),
+            "forbidden",
+            403,
+        )
+        # The owner may have edited or removed it since the page was loaded.
+        action = boards.actions(visible).get(action)
+        check(action, "view_changed", 409)
+        self.changes.spend(self.authorized(token)["username"])
+        await self.source.control(*action["service"].split("."), action["data"])
+        return {}
 
     async def requested(self, data, token, right, limit):
         _, allowed = await self.scope(token, data.get("board"), right)
@@ -535,7 +565,14 @@ class Service:
         if op == "logout":
             return await self.logout(data, token, device)
         self.requests.spend(self.authorized(token)["username"])
-        if op in ("statistics", "history", "forecast", "calendar", "control"):
+        if op in (
+            "statistics",
+            "history",
+            "forecast",
+            "calendar",
+            "control",
+            "action",
+        ):
             return await getattr(self, op)(data, token)
         if op in CAMERA:
             return await self.camera(op, data, token)
@@ -595,6 +632,13 @@ class Service:
                     if eid in refs and (state := self.source.state(eid)) is not None
                 }
                 config_id = revision
+                if op == "open":
+                    offered = boards.actions(visible)
+                    metadata["actions"] = [
+                        offered[action]
+                        for action in grant.get("actions", ())
+                        if action in offered
+                    ]
                 texts = []
                 if grant.get("templates") is True:
                     texts = boards.templates(visible)

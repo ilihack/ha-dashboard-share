@@ -2,7 +2,7 @@ import {translator} from "./language.js";
 // Load the installed HA application. Only the data connection belongs to Dashboard Share.
 const host = window.parent;
 if (host === window || !host.dashboardShare) throw Error("No guest session");
-const { initial, locale, fetchData, service, subscribe, refresh, report } = host.dashboardShare(window);
+const { initial, locale, fetchData, service, perform, subscribe, refresh, report } = host.dashboardShare(window);
 const path = initial.path;
 const t=translator(locale);
 document.documentElement.lang = locale;
@@ -15,14 +15,24 @@ const listeners = new Set();
 // Cards and dialogs learn about a lost connection like in Home Assistant itself.
 const events = {ready:new Set(),disconnected:new Set()};
 const empty = () => {};
+// Compare actions by content. Cards may name fields in another order.
+const ordered = value => Array.isArray(value) ? value.map(ordered) : value && typeof value==="object"
+  ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])) : value;
+const same = JSON.stringify;
+const approved = new Map(initial.actions.map(({id,service,data})=>[same(ordered({service,data})),id]));
+const approvedId = (service,data,target) =>
+  approved.get(same(ordered({service,data:{...data,...target}})));
 // Stop input before a read-only card or badge handles it. Leave scrolling,
 // dashboard tabs and the guest menu available. Permissions are enforced by Core.
 if (!initial.details && !initial.control) {
+  const offers = node => !!node && typeof node==="object" && Object.values(node).some(value=>
+    !!approvedId(value?.perform_action||value?.service||value?.action,value?.data??value?.service_data,value?.target) || offers(value));
+  const offering = path => offers({config:path.find(el=>el.matches?.("hui-card,hui-badge"))?.config});
   const cardSelector = "hui-card,hui-badge,ha-card,hui-state-badge-element,hui-state-label-element";
   window.addEventListener("pointermove", ev=>{
     const path = ev.composedPath();
     const cardIndex = path.findIndex(el=>el.matches?.(cardSelector));
-    if (cardIndex < 0) return;
+    if (cardIndex < 0 || offering(path)) return;
     // Apply inside shadow roots too, where cards can define their own cursor.
     for (const element of path.slice(0, cardIndex + 1)) {
       if (element.style && element.style.cursor !== "default") {
@@ -32,7 +42,8 @@ if (!initial.details && !initial.control) {
   },true);
   function blockCardInput(ev) {
     if (ev.type.startsWith("key") && !["Enter"," ","Spacebar","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"].includes(ev.key)) return;
-    if (!ev.composedPath().some(el=>el.matches?.(cardSelector))) return;
+    const path = ev.composedPath();
+    if (!path.some(el=>el.matches?.(cardSelector)) || offering(path)) return;
     ev.stopImmediatePropagation();
     if (ev.cancelable && !ev.type.startsWith("touch")) ev.preventDefault();
   }
@@ -252,6 +263,11 @@ const conn = {
       case "call_service":{
         const args = {...msg.service_data};
         const target = msg.target || {};
+        const action = approvedId(msg.domain+"."+msg.service,args,target);
+        if (action) {
+          await perform({id:action});
+          return {context:{id:"guest"},response:null};
+        }
         let id = target.entity_id ?? args.entity_id;
         if (Array.isArray(id) && id.length===1) id = id[0];
         if (Object.keys(target).some(k=>k!=="entity_id") || !Object.hasOwn(states,id) || !initial.control) {

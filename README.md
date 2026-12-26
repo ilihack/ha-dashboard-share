@@ -83,6 +83,7 @@ Dashboard Share stellt ausgewählte Lovelace-Dashboards über eigene Gastkonten 
 | Kameras | Standbild und Live-Ansicht ausgewählter Kameras. Die Live-Ansicht benötigt eine Kamera, die Home Assistant über WebRTC ausliefert. Andere Kameras zeigen Standbilder (`camera_view: auto`). Sprechen über eine Kamera erfordert zusätzlich die Steuerung. |
 | Kalender | Termine ausgewählter Kalender für die Kalenderkarte, höchstens 62 Tage je Abfrage. Beschreibung und Ort erscheinen nur, wenn auch **Details** erlaubt sind. |
 | Textvorlagen | Home Assistant rechnet die Vorlagen (`{{ … }}` und `{% … %}`) der freigegebenen Karten aus. Das Ergebnis kann auch Werte nicht ausgewählter Entitäten zeigen. Eigene Ausdrücke kann der Gast nicht senden. Ohne dieses Recht funktionieren nur einfache Abfragen freigegebener Entitäten. |
+| Tasten | Einzelne Aktionen aus Karten, etwa eine Taste zum Öffnen der Haustür (`perform-action`). Home Assistant führt sie genau so aus, wie sie im Dashboard stehen. Andere Werte oder Ziele kann der Gast nicht senden. Eine geänderte Aktion bleibt gesperrt, bis du sie neu freigibst. Unabhängig von der Steuerung. |
 | Steuerung | Erlaubt das Schalten von Licht, Steckdosen, Ventilatoren und booleschen Helfern sowie ausgewählte Lichtparameter, Zahlen- und Auswahlhelfer. Aktionen zielen jeweils auf eine freigegebene Entität. |
 | Original bearbeiten | Bei Storage-Dashboards dürfen Gäste ausgewählte ✎-Karten umbenennen und direkt benachbarte freigegebene Karten in derselben Liste tauschen. Das betrifft alle Benutzer. Unterstützt werden eindeutige Karten der Typen `tile`, `entity`, `button`, `gauge`, `sensor` und `light`. |
 
@@ -181,6 +182,7 @@ Dashboard Share provides separate guest accounts for selected Lovelace dashboard
 | Cameras | Still pictures and live views of selected cameras. Live views need a camera that Home Assistant serves over WebRTC. Other cameras show still pictures (`camera_view: auto`). Talking through a camera also requires controls. |
 | Calendars | Events of selected calendars for the calendar card, up to 62 days per request. Description and location appear only if **Details** are allowed as well. |
 | Templates | Home Assistant evaluates the templates (`{{ … }}` and `{% … %}`) of shared cards. The result can also show values of entities that are not selected. Guests cannot send expressions of their own. Without this right, only simple reads of approved entities work. |
+| Buttons | Individual actions of cards, such as a button that opens the front door (`perform-action`). Home Assistant performs them exactly as saved on the dashboard. Guests cannot send other values or targets. A changed action stays blocked until you approve it again. Independent of controls. |
 | Controls | Switch lights, switches, fans and boolean helpers, adjust selected light parameters, number and select helpers. Actions target a single approved entity. |
 | Edit original | On storage dashboards, guests may rename selected ✎ cards and swap adjacent approved cards in the same list. This affects everyone. Supported unique card types are `tile`, `entity`, `button`, `gauge`, `sensor` and `light`. |
 

@@ -169,6 +169,17 @@ async def check_connection(source, guest, frame):
     )
 
 
+async def check_button(source, frame):
+    """A guest triggers an approved action, with or without other controls."""
+    source.called = None
+    await frame.get_by_text("Open door").click()
+    async with asyncio.timeout(5):
+        while not source.called:
+            await asyncio.sleep(0.05)
+    data = {"channel": 1, "entity_id": "lock.house"}
+    assert source.called == ("door", "open", data), source.called
+
+
 async def check_templates(service, frame):
     """Without approval, only simple reads work. With it, Home Assistant evaluates."""
     raw = frame.get_by_text("Signed in as {{ user }}")
@@ -301,6 +312,15 @@ async def main():
     section["type"] = "grid"
     section["cards"][0].pop("tap_action")
     section["cards"][-1] = {"type": "custom:demo-test", "title": "Custom works"}
+    door = {
+        "action": "perform-action",
+        "perform_action": "door.open",
+        "target": {"entity_id": "lock.house"},
+        "data": {"channel": 1},
+    }
+    section["cards"].append(
+        {"type": "button", "name": "Open door", "icon": "mdi:door", "tap_action": door}
+    )
     service.source.config["views"][1] = {
         "title": "Second",
         "cards": [
@@ -430,6 +450,7 @@ async def main():
         await page.get_by_text("Alle auswählen").click()
         await expect(page.get_by_text("Ohne Auswahl", exact=False)).to_be_hidden()
         await expect(page.get_by_text("Auswahl aufheben")).to_be_visible()
+        await page.get_by_text("Open door · door.open · channel: 1").click()
         await page.get_by_text("Vollständige Lovelace-Konfiguration freigeben").click()
         await page.get_by_text("Schalten und Lichtsteuerung", exact=False).click()
         await page.get_by_text("Kameras mit Bild", exact=False).click()
@@ -580,6 +601,7 @@ async def main():
         )
         await check_quick_answer(service.source, frame)
         await check_failing_device(service.source, frame)
+        await check_button(service.source, frame)
         await frame.locator("hui-tile-card").click()
         await expect(frame.get_by_role("dialog")).to_be_visible()
         await frame.get_by_role("button", name="Schließen").first.click()
@@ -610,6 +632,7 @@ async def main():
         await page.get_by_text("Clickable entities", exact=False).click()
         await page.get_by_text("Allow switching", exact=False).click()
         await page.get_by_text("Select all", exact=True).click()
+        await page.get_by_text("Open door · door.open · channel: 1").click()
         await check_save_position(page)
         await page.locator("[type=submit]").click()
         await expect(page.locator(".save-action")).to_have_count(0)
@@ -627,6 +650,7 @@ async def main():
         await expect(frame.locator("demo-test")).to_have_css("cursor", "default")
         await frame.locator("demo-test").tap()
         assert await frame.locator("demo-test").get_attribute("data-clicked") is None
+        await check_button(service.source, frame)
         service.source.called = None
         await frame.get_by_role("switch").first.press("Space")
         await frame.locator("hui-entities-card span.switch").first.click()

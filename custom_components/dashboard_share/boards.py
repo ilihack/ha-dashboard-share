@@ -1,11 +1,14 @@
 """Index Lovelace references for state and write permissions."""
 
+import hashlib
+import json
 import re
 from collections import Counter
 from copy import deepcopy
 
 from .access import check, string
 
+ACTION_TYPES = ("perform-action", "call-service", "action-button", "service-button")
 EDITABLE = {"tile", "entity", "button", "gauge", "sensor", "light"}
 ENTITY = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 DETAILS = (
@@ -137,10 +140,7 @@ def references(config):
     def visit(node, view, siblings=None, position=None):
         if isinstance(node, str):
             node = {"entity": node}
-        if not isinstance(node, dict) or any(
-            isinstance(c, dict) and c.get("condition") == "user"
-            for c in node.get("visibility") or []
-        ):
+        if not isinstance(node, dict) or personal(node):
             return
         eid = node.get("entity")
         if isinstance(eid, str) and ENTITY.fullmatch(eid):
@@ -219,6 +219,85 @@ def references(config):
     return result
 
 
+def limited(rules):
+    """Tell whether all these conditions together only suit certain users."""
+    return isinstance(rules, list) and any(
+        isinstance(rule, dict)
+        and (
+            rule.get("condition") == "user"
+            or rule.get("condition") == "and"
+            and limited(rule.get("conditions"))
+        )
+        for rule in rules
+    )
+
+
+def personal(node):
+    """Home Assistant shows some cards only to certain users, never to guests."""
+    return limited(node.get("visibility")) or (
+        node.get("type") == "conditional" and limited(node.get("conditions"))
+    )
+
+
+def performed(node, name):
+    """Describe an action the same way for old and new names of its fields."""
+    parts = [
+        node.get("data") if node.get("data") is not None else node.get("service_data"),
+        node.get("target"),
+    ]
+    if (
+        not isinstance(name, str)
+        or not ENTITY.fullmatch(name)
+        or not all(part is None or isinstance(part, dict) for part in parts)
+    ):
+        return None
+    # Core merges the target into the data as well.
+    data = {**(parts[0] or {}), **(parts[1] or {})}
+    action = {"service": name, "data": data}
+    try:
+        text = json.dumps(action, sort_keys=True, default=str)
+    except TypeError:
+        # YAML allows names that are no text. No service accepts them.
+        return None
+    return {"id": hashlib.sha256(text.encode()).hexdigest()[:32], **action}
+
+
+def actions(config):
+    """List the actions that cards of visible views perform, each one only once.
+
+    The identifier covers every detail. An edited action is a new one.
+    """
+    found = {}
+
+    def visit(node, label):
+        if isinstance(node, list):
+            for item in node:
+                visit(item, label)
+        if not isinstance(node, dict) or personal(node):
+            return
+        for key in ("name", "title", "heading"):
+            if isinstance(node.get(key), str) and node[key]:
+                label = node[key]
+        rows = [(node, node.get("action") or node.get("service"))]
+        if node.get("type") not in ACTION_TYPES:
+            rows = [
+                (value, value.get("perform_action") or value.get("service"))
+                for key, value in node.items()
+                if str(key).endswith("_action")
+                and isinstance(value, dict)
+                and value.get("action") in ("perform-action", "call-service")
+            ]
+        for row in rows:
+            if action := performed(*row):
+                found.setdefault(action["id"], {**action, "label": label})
+        for value in node.values():
+            visit(value, label)
+
+    for view in shown(config):
+        visit({k: v for k, v in view.items() if k != "title"}, "")
+    return found
+
+
 def templates(config):
     """List texts with template code that guests may see, each with its card."""
     found = []
@@ -227,7 +306,7 @@ def templates(config):
         if isinstance(node, list):
             for item in node:
                 visit(item)
-        elif isinstance(node, dict) and not floor_plan(node):
+        elif isinstance(node, dict) and not personal(node) and not floor_plan(node):
             for value in node.values():
                 if isinstance(value, str) and ("{{" in value or "{%" in value):
                     found.append((value, node))
@@ -306,7 +385,7 @@ def details(state):
     }
 
 
-def validate_grant(request, refs, storage):
+def validate_grant(request, refs, storage, offered=()):
     ids = request.get("entities")
     check(
         isinstance(ids, list)
@@ -316,6 +395,13 @@ def validate_grant(request, refs, storage):
         "invalid_entities",
     )
     check(type(request.get("fp2", False)) is bool)
+    chosen = request.get("actions", [])
+    check(
+        isinstance(chosen, list)
+        and all(isinstance(action, str) and action in offered for action in chosen)
+        and len(set(chosen)) == len(chosen),
+        "invalid_actions",
+    )
     mode = request.get("edit")
     check(mode in ("none", "original") and type(request.get("details")) is bool)
     if mode == "original":
@@ -340,6 +426,7 @@ def validate_grant(request, refs, storage):
     )
     return {
         "entities": ids,
+        "actions": chosen,
         "edit": mode,
         "details": request["details"],
         "native": True,

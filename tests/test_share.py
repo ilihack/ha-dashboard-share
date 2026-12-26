@@ -451,6 +451,12 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         cards.append({"type": "custom:x", "entity": LAMP, "tiles": [{"name": text}]})
         plan = {"elements": [{"entity": HIDDEN, "label": "{{ private }}"}]}
         cards.append({"type": "custom:fp2-x", "title": text, "floorplan": plan})
+        secret = {"type": "markdown", "content": "{{ secret }}"}
+        limited = [{"condition": "user", "users": ["x"]}]
+        both = [{"condition": "and", "conditions": limited}]
+        cards.append({**secret, "visibility": limited})
+        cards.append({**secret, "visibility": both})
+        cards.append({"type": "conditional", "conditions": limited, "card": secret})
         hidden = {"type": "markdown", "content": "{{ hidden }}"}
         self.s.source.config["views"][1]["cards"].append(hidden)
         cards.append({"type": "markdown", "content": "Plain { text }"})
@@ -463,7 +469,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         del grant["templates"]
         self.assertEqual((await self.call("open"))["templates"], [])
         grant["templates"] = True
-        # Floor plans and hidden tabs keep theirs to themselves.
+        # Floor plans, cards for others and hidden tabs keep theirs to themselves.
         grant["fp2"] = True
         plans = (await self.call("open"))["templates"]
         grant["fp2"] = False
@@ -724,6 +730,85 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
                 )
         with self.assertRaises(Denied):
             await self.call("control", entity=HIDDEN, domain="light", service="turn_on")
+
+    async def test_approved_actions_run_exactly_as_saved(self):
+        door = {
+            "type": "button",
+            "name": "Open door",
+            "tap_action": {
+                "action": "perform-action",
+                "perform_action": "door.open",
+                "data": {"channel": 1, "force": 1.0},
+                "target": {"entity_id": "lock.house"},
+            },
+        }
+        old = {
+            "type": "entities",
+            "title": "Scenes",
+            "entities": [
+                {
+                    "type": "call-service",
+                    "service": "scene.turn_on",
+                    "service_data": {"entity_id": "scene.evening"},
+                }
+            ],
+        }
+        limited = {**door, "visibility": [{"condition": "user", "users": ["x"]}]}
+        limited["tap_action"] = {"action": "call-service", "service": "secret.run"}
+        # YAML allows names that are no text, and cards have settings of their own.
+        odd = {"type": "custom:x", "visibility": True}
+        odd["tap_action"] = {**old["entities"][0], "action": "call-service"}
+        odd["tap_action"]["service_data"] = {1: "a", "b": 2}
+        odd["holidays"] = {NOW.date(): "Christmas"}
+        views = self.s.source.config["views"]
+        views[0]["cards"] = [door, old, limited, odd, door]
+        views.append({"title": "Extra", "path": "extra", "cards": [door]})
+        views[1]["cards"].append({"hold_action": {**limited["tap_action"]}})
+        offered = (await self.s.admin({"op": "preview", "board": "house"}))["actions"]
+        self.assertEqual(
+            [(a["label"], a["service"], a["whole"]) for a in offered],
+            [
+                ("Open door", "door.open", True),
+                ("Scenes", "scene.turn_on", True),
+                ("", "secret.run", False),
+            ],
+        )
+        self.assertEqual(offered[0]["tabs"], ["title:Wohnbereich", "path:extra"])
+        self.assertEqual(offered[2]["tabs"], ["title:Privat"])
+        wanted = {"channel": 1, "force": 1.0, "entity_id": "lock.house"}
+        self.assertEqual(offered[0]["data"], wanted)
+        door_id, scene_id, secret_id = (action["id"] for action in offered)
+        data = account()
+        grant = data["grants"]["house"]
+        for invalid in ([secret_id], ["x"], [door_id] * 2, [None], door_id, None):
+            grant["actions"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(Denied):
+                await self.s.admin(data)
+        grant["actions"] = [door_id]
+        await self.setup_guest(grants=data["grants"])
+        shown = (await self.call("open"))["actions"]
+        self.assertEqual([action["id"] for action in shown], [door_id])
+        await self.call("action", id=door_id, data={"channel": 2}, service="lock.lock")
+        self.assertEqual(self.s.source.called, ("door", "open", wanted))
+        del self.s.source.called
+        for invalid in (scene_id, secret_id, "", None, [door_id]):
+            with self.subTest(invalid=invalid), self.assertRaises(Denied):
+                await self.call("action", id=invalid)
+        with self.assertRaises(Denied):
+            await self.call("control", domain="light", service="toggle", entity=LAMP)
+        # An edited action needs a new approval.
+        door["tap_action"]["data"]["channel"] = 2
+        self.assertEqual((await self.call("open"))["actions"], [])
+        with self.assertRaises(Denied) as error:
+            await self.call("action", id=door_id)
+        self.assertEqual(error.exception.status, 409)
+        stored = self.s.accounts["gast"]["grants"]["house"]
+        door["tap_action"]["data"]["channel"] = 1
+        del stored["actions"]
+        self.assertEqual((await self.call("open"))["actions"], [])
+        with self.assertRaises(Denied):
+            await self.call("action", id=door_id)
+        self.assertFalse(hasattr(self.s.source, "called"))
 
     async def test_original_limited_change(self):
         await self.setup_guest("original")
