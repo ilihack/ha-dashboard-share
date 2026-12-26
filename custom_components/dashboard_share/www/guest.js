@@ -65,7 +65,7 @@ function button(text,fn) {
 function report() {
   $("#status").textContent=t("unsupported");
 }
-const reads=["history","forecast","statistics"];
+const reads=["history","forecast","statistics","calendar"];
 // Return the answer, or throw an error that names the reason in the guest's language.
 async function request(op, body={}, sent=token) {
   const seq=serial, long=reads.includes(op);

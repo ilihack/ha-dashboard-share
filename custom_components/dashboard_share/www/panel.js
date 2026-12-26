@@ -140,6 +140,15 @@ async function statistics(msg,kind,ids) {
   }
   return kind==="metadata"?parts.flat():Object.assign({},...parts);
 }
+// Load again from time to time and after a lost connection, until nobody listens.
+function repeat(load, callback, every) {
+  let active=true;
+  const run=()=>{load().then(data=>{if(active) callback(data)},empty)};
+  const timer=setInterval(run,every);
+  events.ready.add(run);
+  run();
+  return ()=>{active=false;clearInterval(timer);events.ready.delete(run)};
+}
 const conn = {
   connected:true,haVersion:initial.version,options:{auth},
   addEventListener:(type,fn)=>events[type]?.add(fn),removeEventListener:(type,fn)=>events[type]?.delete(fn),
@@ -157,11 +166,14 @@ const conn = {
       case "frontend/subscribe_extra_js": break;
       case "weather/subscribe_forecast":{
         if(!Object.hasOwn(states,msg.entity_id)) return unsupported(msg.type);
-        const load=()=>fetchData("forecast",{entity:msg.entity_id,kind:msg.forecast_type}).then(callback,empty);
-        await load();
-        const timer=setInterval(load,900000);
-        events.ready.add(load);
-        return ()=>{clearInterval(timer);events.ready.delete(load)};
+        const load=()=>fetchData("forecast",{entity:msg.entity_id,kind:msg.forecast_type});
+        return repeat(load,callback,900000);
+      }
+      case "calendar/event/subscribe":{
+        if(!initial.calendar || !Object.hasOwn(states,msg.entity_id)) return unsupported(msg.type);
+        const load=()=>fetchData("calendar",{entity:msg.entity_id,start:msg.start,end:msg.end})
+          .catch(()=>({events:null}));
+        return repeat(load,callback,300000);
       }
       case "history/stream":{
         const past=await historyData(msg);

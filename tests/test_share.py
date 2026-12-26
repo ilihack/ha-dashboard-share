@@ -554,6 +554,45 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await self.call("statistics", entities=[TEMP])
 
+    async def test_calendar_is_optional_and_scoped(self):
+        source = self.s.source
+        for eid in ("calendar.waste", "calendar.private"):
+            source.states[eid] = source.states[TEMP]
+            source.config["views"][0]["sections"][0]["cards"].append(
+                {"type": "calendar", "entities": [eid]}
+            )
+        await self.setup_guest()
+        grant = self.s.accounts["gast"]["grants"]["house"]
+        grant["entities"].append("calendar.waste")
+        first, last = "2026-12-01T00:00:00.000Z", "2027-01-05T00:00:00+01:00"
+        request = {"entity": "calendar.waste", "start": first, "end": last}
+        for right in (False, None):
+            grant["calendar"] = right
+            with self.assertRaises(Denied):
+                await self.call("calendar", **request)
+        grant["calendar"] = True
+        events = (await self.call("calendar", **request))["events"]
+        day = {"summary": "Müll", "start": "2026-12-01", "end": "2026-12-01"}
+        self.assertEqual(events[0], day)
+        self.assertEqual(set(events[1]), {"start", "end"})
+        grant["details"] = True
+        events = (await self.call("calendar", **request))["events"]
+        self.assertEqual(events[0], {**day, "description": "secret"})
+        late = {"start": "9999-12-30T00:00:00Z", "end": "9999-12-31T00:00:00Z"}
+        self.assertTrue(await self.call("calendar", **{**request, **late}))
+        for invalid in (
+            {"entity": "calendar.private"},
+            {"entity": TEMP},
+            {"start": last, "end": first},
+            {"start": "2026-10-01T00:00:00Z"},
+            {"start": "0001-01-01T00:00:00Z"},
+            {"start": "2026-12-01T00:00:00"},
+            {"start": "December"},
+            {"end": None},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(Denied):
+                await self.call("calendar", **{**request, **invalid})
+
     async def test_long_reads_keep_other_guests_responsive(self):
         await self.setup_guest()
         self.s.accounts["gast"]["grants"]["house"]["statistics"] = True
@@ -773,7 +812,14 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             await self.call("read")
 
     async def test_right_validation(self):
-        for right in ("control", "history", "statistics", "camera", "templates"):
+        for right in (
+            "control",
+            "history",
+            "statistics",
+            "camera",
+            "templates",
+            "calendar",
+        ):
             for value in (None, 1, "true"):
                 data = account()
                 data["grants"]["house"][right] = value

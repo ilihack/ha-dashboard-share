@@ -420,6 +420,22 @@ class Lovelace:
             return []
         return (data or {}).get(eid, {}).get("forecast", [])
 
+    async def calendar(self, eid, start, end):
+        times = {"start_date_time": start, "end_date_time": end}
+        try:
+            async with asyncio.timeout(30):
+                data = await self.hass.services.async_call(
+                    "calendar",
+                    "get_events",
+                    {"entity_id": eid, **times},
+                    blocking=True,
+                    return_response=True,
+                )
+        except Exception as exc:
+            # A calendar on the internet fails in many ways. Its card says so.
+            raise Denied("entity_missing", 404) from exc
+        return (data or {}).get(eid, {}).get("events", [])
+
     def fire(self, kind, data):
         """Let automations react to guests."""
         self.hass.bus.async_fire(f"{DOMAIN}_{kind}", data)
@@ -617,7 +633,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShareEntry) -> bool:
         webcomponent_name="dashboard-share-admin",
         sidebar_title="Dashboard Share",
         sidebar_icon="mdi:account-key-outline",
-        module_url=f"{BASE}/admin.js?v=16",
+        module_url=f"{BASE}/admin.js?v=17",
         require_admin=True,
     )
     entry.runtime_data = Service(

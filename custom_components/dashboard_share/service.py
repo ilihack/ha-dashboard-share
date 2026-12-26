@@ -17,6 +17,7 @@ from .access import (
     fingerprint,
     invited,
     password_hash,
+    period,
     remembered,
     string,
     validate_rules,
@@ -437,6 +438,24 @@ class Service:
         read = partial(self.source.forecast, eid, kind)
         return {"type": kind, "forecast": await self.slow(slots, token, read)}
 
+    async def calendar(self, data, token):
+        """Events of an approved calendar for the weeks that a card shows."""
+        grant, allowed = await self.scope(token, data.get("board"), "calendar")
+        eid = string(data.get("entity"), 256)
+        check(eid.startswith("calendar.") and eid in allowed, "forbidden", 403)
+        slots = self.loads[self.authorized(token)["username"]]
+        read = partial(self.source.calendar, eid, *period(data, 62))
+        shown = ["summary", "start", "end"]
+        if grant["details"]:
+            shown += ["description", "location"]
+        events = await self.slow(slots, token, read)
+        return {
+            "events": [
+                {key: event[key] for key in shown if event.get(key) is not None}
+                for event in events[:1000]
+            ]
+        }
+
     async def control(self, data, token):
         """Act on one approved entity. A slow device holds up nobody else."""
         _, allowed = await self.scope(token, data.get("board"), "control")
@@ -516,7 +535,7 @@ class Service:
         if op == "logout":
             return await self.logout(data, token, device)
         self.requests.spend(self.authorized(token)["username"])
-        if op in ("statistics", "history", "forecast", "control"):
+        if op in ("statistics", "history", "forecast", "calendar", "control"):
             return await getattr(self, op)(data, token)
         if op in CAMERA:
             return await self.camera(op, data, token)
@@ -602,6 +621,7 @@ class Service:
                     "history": grant["history"],
                     "statistics": grant.get("statistics") is True,
                     "camera": grant.get("camera") is True,
+                    "calendar": grant.get("calendar") is True,
                     "rendered": self.render(
                         user["username"],
                         key,

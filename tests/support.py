@@ -133,6 +133,14 @@ class Source:
     async def history(self, entities):
         return {eid: [{"lu": NOW.timestamp(), "s": "20"}] for eid in entities}
 
+    async def calendar(self, eid, start, end):
+        self.period = (start, end)
+        day = start.date().isoformat()
+        return [
+            {"summary": "Müll", "start": day, "end": day, "description": "secret"},
+            {"summary": None, "start": start.isoformat(), "end": end.isoformat()},
+        ]
+
     async def statistics(self, entities, request):
         if request.get("kind") == "period":
             return {"change": 153.0}

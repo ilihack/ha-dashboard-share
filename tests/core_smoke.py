@@ -13,6 +13,8 @@ import voluptuous as vol
 from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
 from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.components.calendar import CalendarEntity, CalendarEvent
+from homeassistant.components.calendar.const import DATA_COMPONENT as CALENDARS
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.const import DATA_COMPONENT
 from homeassistant.components.camera.webrtc import (
@@ -245,6 +247,32 @@ async def check_templates(source):
     print("Templates passed.")
 
 
+class TestCalendar(CalendarEntity):
+    entity_id = "calendar.test"
+    event = None
+
+    async def async_get_events(self, hass, start_date, end_date):
+        if self.event:
+            raise ConnectionError("https://user:secret@192.0.2.1 is offline")
+        day = start_date.date()
+        return [
+            CalendarEvent(day, day + timedelta(days=1), "Waste", "Bin", "Street"),
+            CalendarEvent(start_date, end_date, "Holiday"),
+        ]
+
+
+async def check_calendar(source, calendar):
+    start = dt_util.start_of_local_day()
+    end = start + timedelta(days=7)
+    day, holiday = await source.calendar("calendar.test", start, end)
+    assert day["start"] == start.date().isoformat(), day
+    assert (day["summary"], day["location"]) == ("Waste", "Street"), day
+    assert dt_util.parse_datetime(holiday["end"]) == end, holiday
+    calendar.event = "broken"
+    await denied(source.calendar("calendar.test", start, end), 404)
+    print("Calendar passed.")
+
+
 async def check_control(hass, grant, call):
     """A failing or slow device neither ends the session nor blocks the guest."""
     grant["control"] = True
@@ -367,7 +395,8 @@ async def run(folder):
     loader.async_setup(hass)
     hass.config.skip_pip = True
     assert await bootstrap.async_from_config_dict(
-        {"frontend": {}, "lovelace": {}, "recorder": {}, "camera": {}}, hass
+        dict.fromkeys(("frontend", "lovelace", "recorder", "camera", "calendar"), {}),
+        hass,
     )
     assert "recorder" in hass.config.components
     await hass.async_start()
@@ -496,6 +525,9 @@ async def run(folder):
         await check_control(hass, grant, call)
         await check_texts(hass, service.source)
         await check_templates(service.source)
+        calendar = TestCalendar()
+        await hass.data[CALENDARS].async_add_entities([calendar])
+        await check_calendar(service.source, calendar)
         await check_statistics(hass, call)
         await check_cameras(camera, call)
         assert native["app"].endswith(".js") and "sensor.test" in native["states"]

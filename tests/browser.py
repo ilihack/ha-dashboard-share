@@ -88,6 +88,7 @@ async def check_cameras(source, page, guest, frame):
     await expect(frame.locator("hui-image img")).to_have_js_property(
         "naturalWidth", 256
     )
+    await expect(frame.locator("hui-calendar-card")).to_contain_text("Müll")
     video = frame.locator("ha-web-rtc-player video")
     await expect(video).to_have_js_property("videoWidth", 320, timeout=15000)
     assert len(running) == 1, running
@@ -341,6 +342,11 @@ async def main():
                 },
                 {"type": "history-graph", "entities": ["sensor.heating"]},
                 {"type": "tile", "entity": "binary_sensor.door"},
+                {
+                    "type": "calendar",
+                    "initial_view": "listWeek",
+                    "entities": ["calendar.waste"],
+                },
             ],
         }
     )
@@ -348,6 +354,7 @@ async def main():
         ("camera.door", "Haustür", 2),
         ("sensor.heating", "Heizung", 0),
         ("binary_sensor.door", "Kellertür", 0),
+        ("calendar.waste", "Müllabfuhr", 0),
     ):
         service.source.states[eid] = SimpleNamespace(
             entity_id=eid,
@@ -427,6 +434,7 @@ async def main():
         await page.get_by_text("Schalten und Lichtsteuerung", exact=False).click()
         await page.get_by_text("Kameras mit Bild", exact=False).click()
         await page.get_by_text("Verlauf der letzten 24 Stunden").click()
+        await page.get_by_text("Termine ausgewählter Kalender").click()
         await page.get_by_text("Monats- und Jahreswerte", exact=False).click()
         await page.get_by_text("Angemeldet bleiben erlauben").click()
         await page.locator("select").select_option("original")

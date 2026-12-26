@@ -78,6 +78,19 @@ def network(remote):
     return str(address.ipv4_mapped or ip_network((int(address), 64), strict=False))
 
 
+def period(data, days):
+    """Read a start and an end with time zones, not further apart than some days."""
+    try:
+        start, end = (
+            datetime.fromisoformat(string(data.get(key))) for key in ("start", "end")
+        )
+    except ValueError as err:
+        raise Denied("invalid_input", 400) from err
+    check(start.tzinfo and end.tzinfo and start < end)
+    check(end - start <= timedelta(days=days))
+    return start, end
+
+
 def validate_rules(data):
     user = string(data.get("username"), 48).strip().lower()
     check(
